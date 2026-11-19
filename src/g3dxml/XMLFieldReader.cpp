@@ -109,24 +109,24 @@ bool XMLFieldReader::ReadFieldDefinition(xmlTextReaderPtr reader, const std::str
 }
 
 void XMLFieldReader::WriteField(const geo3dml::Field& field, std::ostream& output) {
-	output << "<swe:field name=\"" << field.Name() << "\">" << std::endl;
+	output << "<swe:field name=\"" << XMLIO::EscapeXMLAttribute(field.Name()) << "\">" << std::endl;
 	output << "<swe:" << XMLFieldReader::ValueTypeToName(field.DataType());
 	std::string definition = field.Definition();
 	if (definition.length() > 0) {
-		output << " definition=\"" << definition << "\"";
+		output << " definition=\"" << XMLIO::EscapeXMLAttribute(definition) << "\"";
 	}
 	output << ">" << std::endl;
 	std::string label = field.Label();
 	if (label.length() > 0) {
-		output << "<swe:label>" << label << "</swe:label>" << std::endl;
+		output << "<swe:label>" << XMLIO::EscapeXMLText(label) << "</swe:label>" << std::endl;
 	}
 	std::string description = field.Description();
 	if (description.length() > 0) {
-		output << "<swe:description>" << description << "</swe:description>" << std::endl;
+		output << "<swe:description>" << XMLIO::EscapeXMLText(description) << "</swe:description>" << std::endl;
 	}
 	std::string uom = field.Uom();
 	if (uom.length() > 0) {
-		output << "<swe:uom code=\"" << uom << "\"/>" << std::endl;
+		output << "<swe:uom code=\"" << XMLIO::EscapeXMLAttribute(uom) << "\"/>" << std::endl;
 	}
 	output << "</swe:" << XMLFieldReader::ValueTypeToName(field.DataType()) << ">" << std::endl;
 	output << "</swe:field>" << std::endl;

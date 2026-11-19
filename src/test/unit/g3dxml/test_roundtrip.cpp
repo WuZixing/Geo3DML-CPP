@@ -5,39 +5,9 @@
 #include <geo3dml/Project.h>
 #include "../TestEnv.h"
 #include "../GeometryCompare.h"
+#include "RoundTripHelper.h"
 
 namespace {
-	geo3dml::Model* WrapGeometry(geo3dml::ObjectFactory& factory, geo3dml::Geometry* geometry, const std::string& name) {
-		geo3dml::Model* model = factory.NewModel();
-		model->SetName(name);
-		geo3dml::FeatureClass* featureClass = factory.NewFeatureClass();
-		featureClass->SetName(name + "-class");
-		geo3dml::Feature* feature = factory.NewFeature();
-		feature->SetName(name + "-feature");
-		feature->SetGeometry(geometry);
-		featureClass->AddFeature(feature);
-		model->AddFeatureClass(featureClass);
-		return model;
-	}
-
-	void ExpectModelRoundTrip(geo3dml::Model* model, const std::string& fileName) {
-		std::filesystem::path filePath = g3dtest::TempOutputDir() / fileName;
-		g3dxml::XMLWriter writer;
-		ASSERT_TRUE(writer.Write(model, filePath.string(), g3dxml::Schema_2_0)) << writer.Error();
-		g3dxml::XMLReader reader;
-		geo3dml::Object* loaded = reader.LoadXMLFile(filePath.string());
-		ASSERT_TRUE(reader.IsOK()) << reader.Error();
-		ASSERT_NE(loaded, nullptr);
-		geo3dml::Model* reloaded = dynamic_cast<geo3dml::Model*>(loaded);
-		if (reloaded == nullptr) {
-			delete loaded;
-			FAIL() << "Reloaded object is not a Model.";
-			return;
-		}
-		g3dtest::ExpectSameModel(model, reloaded);
-		delete loaded;
-	}
-
 	geo3dml::TIN* BuildTIN(geo3dml::ObjectFactory& factory) {
 		geo3dml::TIN* tin = factory.NewTIN();
 		tin->AppendVertex(0, 0, 0);
@@ -57,7 +27,7 @@ TEST(RoundTripTest, ExampleModelDrill) {
 	ASSERT_NE(object, nullptr);
 	geo3dml::Model* model = dynamic_cast<geo3dml::Model*>(object);
 	ASSERT_NE(model, nullptr);
-	ExpectModelRoundTrip(model, "roundtrip-drill.xml");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-drill.xml");
 	delete object;
 }
 
@@ -68,7 +38,7 @@ TEST(RoundTripTest, ExampleModelSection) {
 	ASSERT_NE(object, nullptr);
 	geo3dml::Model* model = dynamic_cast<geo3dml::Model*>(object);
 	ASSERT_NE(model, nullptr);
-	ExpectModelRoundTrip(model, "roundtrip-section.xml");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-section.xml");
 	delete object;
 }
 
@@ -79,7 +49,7 @@ TEST(RoundTripTest, ExampleModelVolume1) {
 	ASSERT_NE(object, nullptr);
 	geo3dml::Model* model = dynamic_cast<geo3dml::Model*>(object);
 	ASSERT_NE(model, nullptr);
-	ExpectModelRoundTrip(model, "roundtrip-volume1.xml");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-volume1.xml");
 	delete object;
 }
 
@@ -90,7 +60,7 @@ TEST(RoundTripTest, ExampleModelVolume2) {
 	ASSERT_NE(object, nullptr);
 	geo3dml::Model* model = dynamic_cast<geo3dml::Model*>(object);
 	ASSERT_NE(model, nullptr);
-	ExpectModelRoundTrip(model, "roundtrip-volume2.xml");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-volume2.xml");
 	delete object;
 }
 
@@ -128,8 +98,8 @@ TEST(RoundTripTest, Point) {
 	geo3dml::DefaultObjectFactory factory;
 	geo3dml::Point* point = factory.NewPoint();
 	point->SetPosition(1.5, -2.25, 3.125);
-	geo3dml::Model* model = WrapGeometry(factory, point, "point-model");
-	ExpectModelRoundTrip(model, "roundtrip-point.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, point, "point-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-point.xml");
 	delete model;
 }
 
@@ -139,8 +109,8 @@ TEST(RoundTripTest, MultiPoint) {
 	multiPoint->AddPoint(0, 0, 0);
 	multiPoint->AddPoint(1.25, 2.5, -3.75);
 	multiPoint->AddPoint(-4, 5.5, 6);
-	geo3dml::Model* model = WrapGeometry(factory, multiPoint, "multipoint-model");
-	ExpectModelRoundTrip(model, "roundtrip-multipoint.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, multiPoint, "multipoint-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-multipoint.xml");
 	delete model;
 }
 
@@ -151,8 +121,8 @@ TEST(RoundTripTest, LineString) {
 	line->AddVertex(1, 2, 3);
 	line->AddVertex(4, 5.5, 6);
 	line->AddVertex(7, 8, -9.25);
-	geo3dml::Model* model = WrapGeometry(factory, line, "linestring-model");
-	ExpectModelRoundTrip(model, "roundtrip-linestring.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, line, "linestring-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-linestring.xml");
 	delete model;
 }
 
@@ -170,16 +140,16 @@ TEST(RoundTripTest, MultiLineString) {
 	line2->AddVertex(20, 20, 20);
 	multiLine->AddLineString(line2);
 	delete line2;
-	geo3dml::Model* model = WrapGeometry(factory, multiLine, "multilinestring-model");
-	ExpectModelRoundTrip(model, "roundtrip-multilinestring.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, multiLine, "multilinestring-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-multilinestring.xml");
 	delete model;
 }
 
 TEST(RoundTripTest, TIN) {
 	geo3dml::DefaultObjectFactory factory;
 	geo3dml::TIN* tin = BuildTIN(factory);
-	geo3dml::Model* model = WrapGeometry(factory, tin, "tin-model");
-	ExpectModelRoundTrip(model, "roundtrip-tin.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, tin, "tin-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-tin.xml");
 	delete model;
 }
 
@@ -211,8 +181,8 @@ TEST(RoundTripTest, TINWithVertexProperties) {
 	property->TextValue("label", 3, "delta");
 	tin->SetProperty(property, geo3dml::ShapeProperty::Vertex);
 
-	geo3dml::Model* model = WrapGeometry(factory, tin, "tin-property-model");
-	ExpectModelRoundTrip(model, "roundtrip-tin-property.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, tin, "tin-property-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-tin-property.xml");
 	delete model;
 }
 
@@ -229,8 +199,8 @@ TEST(RoundTripTest, MultiTIN) {
 	tin2->AppendTriangle(0, 1, 2);
 	multiTIN->AddTIN(tin2);
 	delete tin2;
-	geo3dml::Model* model = WrapGeometry(factory, multiTIN, "multitin-model");
-	ExpectModelRoundTrip(model, "roundtrip-multitin.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, multiTIN, "multitin-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-multitin.xml");
 	delete model;
 }
 
@@ -238,8 +208,8 @@ TEST(RoundTripTest, RectifiedGrid) {
 	geo3dml::DefaultObjectFactory factory;
 	geo3dml::RectifiedGrid* grid = factory.NewRectifiedGrid(
 		geo3dml::Point3D(10, 20, 30), 1.0, 2.0, 3.0, 2, 3, 4);
-	geo3dml::Model* model = WrapGeometry(factory, grid, "rectifiedgrid-model");
-	ExpectModelRoundTrip(model, "roundtrip-rectifiedgrid.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, grid, "rectifiedgrid-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-rectifiedgrid.xml");
 	delete model;
 }
 
@@ -250,8 +220,8 @@ TEST(RoundTripTest, CuboidVolume) {
 		volume->AppendVertex(i % 2, (i / 2) % 2, i / 4);
 	}
 	volume->AppendCuboid(0, 1, 2, 3, 4, 5, 6, 7);
-	geo3dml::Model* model = WrapGeometry(factory, volume, "cuboid-model");
-	ExpectModelRoundTrip(model, "roundtrip-cuboid.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, volume, "cuboid-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-cuboid.xml");
 	delete model;
 }
 
@@ -263,8 +233,8 @@ TEST(RoundTripTest, TetrahedronVolume) {
 	volume->AppendVertex(0, 1, 0);
 	volume->AppendVertex(0, 0, 1);
 	volume->AppendTetrahedron(0, 1, 2, 3);
-	geo3dml::Model* model = WrapGeometry(factory, volume, "tetrahedron-model");
-	ExpectModelRoundTrip(model, "roundtrip-tetrahedron.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, volume, "tetrahedron-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-tetrahedron.xml");
 	delete model;
 }
 
@@ -278,8 +248,8 @@ TEST(RoundTripTest, TriangularPrismVolume) {
 	volume->AppendVertex(1, 0, 0);
 	volume->AppendVertex(0, 1, 0);
 	volume->AppendPrism(0, 1, 2, 3, 4, 5);
-	geo3dml::Model* model = WrapGeometry(factory, volume, "prism-model");
-	ExpectModelRoundTrip(model, "roundtrip-prism.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, volume, "prism-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-prism.xml");
 	delete model;
 }
 
@@ -300,7 +270,7 @@ TEST(RoundTripTest, TruncatedRegularGrid) {
 	grid->AppendFace({ 2, 3, 7, 6 });
 	grid->AppendFace({ 3, 0, 4, 7 });
 	grid->AppendCell({ 0, 1, 2, 3, 4, 5 }, 1, 2, 3);
-	geo3dml::Model* model = WrapGeometry(factory, grid, "trgrid-model");
-	ExpectModelRoundTrip(model, "roundtrip-trgrid.xml");
+	geo3dml::Model* model = g3dtest::WrapGeometry(factory, grid, "trgrid-model");
+	g3dtest::ExpectModelRoundTrip(model, "roundtrip-trgrid.xml");
 	delete model;
 }

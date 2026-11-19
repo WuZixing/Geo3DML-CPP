@@ -12,7 +12,7 @@ std::string Object::NewID() {
 }
 
 Object::Object() {
-
+	id_ = NewID();
 }
 
 Object::~Object() {

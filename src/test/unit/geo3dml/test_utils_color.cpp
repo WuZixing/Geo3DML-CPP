@@ -44,11 +44,11 @@ TEST(ColorTest, UnsignedCharConstruction) {
 
 TEST(ColorTest, DoubleConstruction) {
 	geo3dml::Color color(0.5, 0.25, 0.125, 1.0);
-	EXPECT_EQ(color.r(), 127);
-	EXPECT_EQ(color.g(), 63);
-	EXPECT_EQ(color.b(), 31);
+	EXPECT_EQ(color.r(), 128);
+	EXPECT_EQ(color.g(), 64);
+	EXPECT_EQ(color.b(), 32);
 	EXPECT_EQ(color.a(), 255);
-	EXPECT_DOUBLE_EQ(color.R(), 127.0 / 255.0);
+	EXPECT_DOUBLE_EQ(color.R(), 128.0 / 255.0);
 	geo3dml::Color white(1.0, 1.0, 1.0);
 	EXPECT_EQ(white.r(), 255);
 	EXPECT_EQ(white.g(), 255);
@@ -71,6 +71,29 @@ TEST(ColorTest, DoubleSettersInRange) {
 	color.SetR(1.0).SetG(0.0).SetB(0.5).SetA(1.0);
 	EXPECT_EQ(color.r(), 255);
 	EXPECT_EQ(color.g(), 0);
-	EXPECT_EQ(color.b(), 127);
+	EXPECT_EQ(color.b(), 128);
+	EXPECT_EQ(color.a(), 255);
+}
+
+TEST(ColorTest, DoubleSettersClampOutOfRange) {
+	geo3dml::Color color;
+	color.SetR(2.0).SetG(-0.5).SetB(1.5).SetA(-1.0);
+	EXPECT_EQ(color.r(), 255);
+	EXPECT_EQ(color.g(), 0);
+	EXPECT_EQ(color.b(), 255);
+	EXPECT_EQ(color.a(), 0);
+}
+
+TEST(ColorTest, HighComponentsPackWithoutOverflow) {
+	geo3dml::Color color(static_cast<unsigned char>(255), static_cast<unsigned char>(255),
+		static_cast<unsigned char>(255), static_cast<unsigned char>(255));
+	EXPECT_EQ(color.r(), 255);
+	EXPECT_EQ(color.g(), 255);
+	EXPECT_EQ(color.b(), 255);
+	EXPECT_EQ(color.a(), 255);
+	color.SetR(static_cast<unsigned char>(128)).SetG(static_cast<unsigned char>(1));
+	EXPECT_EQ(color.r(), 128);
+	EXPECT_EQ(color.g(), 1);
+	EXPECT_EQ(color.b(), 255);
 	EXPECT_EQ(color.a(), 255);
 }

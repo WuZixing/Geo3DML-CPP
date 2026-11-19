@@ -20,6 +20,7 @@ XMLGeoDiscreteCoverageReader::~XMLGeoDiscreteCoverageReader() {
 
 bool XMLGeoDiscreteCoverageReader::ReadGeoDiscreteCoverage(xmlTextReaderPtr reader, geo3dml::Geometry* toShape) {
 	geo3dml::ShapeProperty* shapeProperty = g3dFactory_->NewShapeProperty();
+	bool propertyAttached = false;
 	std::string coverageName;
 	std::string coverageId = XMLReaderHelper::AttributeGMLID(reader);
 	shapeProperty->SetID(coverageId);
@@ -36,7 +37,13 @@ bool XMLGeoDiscreteCoverageReader::ReadGeoDiscreteCoverage(xmlTextReaderPtr read
 					SetStatus(false, targetName);
 					break;
 				}
-				toShape->SetProperty(shapeProperty, geo3dml::ShapeProperty::NameToSamplingTarget(targetName));
+				geo3dml::ShapeProperty::SamplingTarget target = geo3dml::ShapeProperty::NameToSamplingTarget(targetName);
+				if (target == geo3dml::ShapeProperty::Unknown) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "unknown sampling target: " + targetName));
+					break;
+				}
+				toShape->SetProperty(shapeProperty, target);
+				propertyAttached = true;
 			} else if (geo3dml::IsiEqual(localName, "name")) {
 				if (!XMLReaderHelper::TextNode(reader, "name", coverageName)) {
 					SetStatus(false, coverageName);
@@ -68,6 +75,9 @@ bool XMLGeoDiscreteCoverageReader::ReadGeoDiscreteCoverage(xmlTextReaderPtr read
 	if (status != 1) {
 		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "missing end element of " + Element);
 		SetStatus(false, err);
+	}
+	if (!propertyAttached) {
+		delete shapeProperty;
 	}
 	return IsOK();
 }
@@ -108,11 +118,10 @@ bool XMLGeoDiscreteCoverageReader::ReadRangeSet(xmlTextReaderPtr reader, geo3dml
 			break;
 		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
 			if (geo3dml::IsiEqual(localName, "ValueArray")) {
-				if (ReadRangeSetField(reader, shapeProperty, fieldIndex)) {
-					++fieldIndex;
-				} else {
-					SetStatus(true);	// 重置错误（如不支持的属性类型值造成的错误），继续读取后续的值。
+				if (!ReadRangeSetField(reader, shapeProperty, fieldIndex)) {
+					break;
 				}
+				++fieldIndex;
 			}
 		}
 		status = xmlTextReaderRead(reader);
@@ -190,10 +199,19 @@ bool XMLGeoDiscreteCoverageReader::ReadFieldValues(xmlTextReaderPtr reader, geo3
 				} else {
 					SetStatus(false, str);
 				}
+			} else if (geo3dml::IsiEqual(localName, "Boolean")) {
+				std::string str;
+				if (XMLReaderHelper::TextNode(reader, "Boolean", str)) {
+					shapeProperty->BooleanValue(fieldIndex, valueIndex, geo3dml::IsTrue(str));
+				} else {
+					SetStatus(false, str);
+				}
 			} else {
-				ReadElementValueAsOther(reader, localName);
-				std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "unknown value: " + elementName);
-				SetStatus(false, err);
+				if (!ReadElementValueAsOther(reader, localName)) {
+					break;
+				}
+				status = xmlTextReaderRead(reader);
+				continue;
 			}
 			++valueIndex;
 		}

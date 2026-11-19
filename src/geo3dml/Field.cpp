@@ -51,6 +51,7 @@ Field::Field(const Field& f) {
 	definition_ = f.definition_;
 	description_ = f.description_;
 	uom_ = f.uom_;
+	noDataValue_ = f.noDataValue_;
 }
 
 Field::~Field() {

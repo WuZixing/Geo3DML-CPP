@@ -9,6 +9,7 @@ const std::string XMLMaterialReader::Element_PBRMaterial = "PBRMaterial";
 
 XMLMaterialReader::XMLMaterialReader() :
 	Element_DiffuseColor("DiffuseColor"),
+	Element_Transparency("Transparency"),
 	Element_Texture("Texture"),
 	Element_BaseColor("BaseColor"),
 	Element_EmissiveColor("EmissiveColor"),
@@ -22,6 +23,8 @@ XMLMaterialReader::~XMLMaterialReader() {
 }
 
 bool XMLMaterialReader::ReadMaterial(xmlTextReaderPtr reader, const std::string& materialTag, geo3dml::PBRMaterial& toMaterial) {
+	double transparency = 0;
+	bool hasTransparency = false;
 	int status = xmlTextReaderRead(reader);
 	while (status == 1) {
 		const char* localName = (const char*)xmlTextReaderConstLocalName(reader);
@@ -40,6 +43,14 @@ bool XMLMaterialReader::ReadMaterial(xmlTextReaderPtr reader, const std::string&
 				double g = strtod(end, &end);
 				double b = strtod(end, nullptr);
 				toMaterial.SetBaseColor(geo3dml::Color(r, g, b, 1));
+			} else if (geo3dml::IsiEqual(localName, Element_Transparency)) {
+				std::string v;
+				if (!XMLReaderHelper::TextNode(reader, Element_Transparency, v)) {
+					SetStatus(false, v);
+					break;
+				}
+				transparency = strtod(v.c_str(), nullptr);
+				hasTransparency = true;
 			} else if (geo3dml::IsiEqual(localName, Element_BaseColor)) {
 				std::string baseColor;
 				if (!XMLReaderHelper::TextNode(reader, Element_BaseColor, baseColor)) {
@@ -133,6 +144,10 @@ bool XMLMaterialReader::ReadMaterial(xmlTextReaderPtr reader, const std::string&
 	if (status != 1) {
 		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "missing end element of " + materialTag);
 		SetStatus(false, err);
+	}
+	if (hasTransparency) {
+		const geo3dml::Color& baseColor = toMaterial.GetBaseColor();
+		toMaterial.SetBaseColor(geo3dml::Color(baseColor.R(), baseColor.G(), baseColor.B(), 1.0 - transparency));
 	}
 	return IsOK();
 }

@@ -50,7 +50,7 @@ geo3dml::MultiTIN* MultiTIN::Read(xmlTextReaderPtr reader) {
 }
 
 void MultiTIN::Write(geo3dml::MultiTIN* mTin, std::ostream& output) const {
-    output << "<gml:" << Element << ">" << std::endl;
+    output << "<gml:" << Element << " gml:id=\"" << EscapeXMLAttribute(mTin->GetID()) << "\">" << std::endl;
     for (int m = 0; m < mTin->GetTINCount(); ++m) {
 		output << "<gml:surfaceMember>" << std::endl
 			<< "<GeoTin>" << std::endl;

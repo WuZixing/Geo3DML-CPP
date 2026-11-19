@@ -42,18 +42,27 @@ bool XMLWriter::Write(geo3dml::Project* project, const std::string& xmlFilePath,
 	}
 	std::ofstream xmlFile;
 	OpenXMLFileForOutput(xmlFilePath, xmlFile);
+	if (!IsOK()) {
+		return false;
+	}
 	return Write(project, xmlFile, v);
 }
 
 bool XMLWriter::Write(geo3dml::Model* model, const std::string& xmlFilePath, SchemaVersion v) {
 	std::ofstream xmlFile;
 	OpenXMLFileForOutput(xmlFilePath, xmlFile);
+	if (!IsOK()) {
+		return false;
+	}
 	return Write(model, xmlFile, v);
 }
 
 bool XMLWriter::Write(geo3dml::Map* map, const std::string& xmlFilePath, SchemaVersion v) {
 	std::ofstream xmlFile;
 	OpenXMLFileForOutput(xmlFilePath, xmlFile);
+	if (!IsOK()) {
+		return false;
+	}
 	return Write(map, xmlFile, v);
 }
 
@@ -68,8 +77,8 @@ bool XMLWriter::Write(geo3dml::Model* model, std::ostream& output, SchemaVersion
 		<< NS_xlink << std::endl
 		<< NS_gmlcov << std::endl
 		<< SchemaLocation(v) << std::endl
-		<< "ID=\"" << model->GetID() << "\">" << std::endl;
-	output << "<Name>" << model->GetName() << "</Name>" << std::endl;
+		<< "ID=\"" << EscapeXMLAttribute(model->GetID()) << "\">" << std::endl;
+	output << "<Name>" << EscapeXMLText(model->GetName()) << "</Name>" << std::endl;
 	output << "<Type>" << geo3dml::Model::ModelTypeToName(model->GetType()) << "</Type>" << std::endl;
 	const geo3dml::ModelMetadata& meta = model->GetMetadata();
 	output << "<Metadata>" << std::endl;
@@ -78,27 +87,27 @@ bool XMLWriter::Write(geo3dml::Model* model, std::ostream& output, SchemaVersion
 	const std::string& dateStamp = meta.GetDateStamp(isDateTime);
 	output << "<gmd:dateStamp>" << std::endl;
 	if (isDateTime) {
-		output << "<gco:DateTime>" << dateStamp << "</gco:DateTime>" << std::endl;
+		output << "<gco:DateTime>" << EscapeXMLText(dateStamp) << "</gco:DateTime>" << std::endl;
 	} else {
-		output << "<gco:Date>" << dateStamp << "</gco:Date>" << std::endl;
+		output << "<gco:Date>" << EscapeXMLText(dateStamp) << "</gco:Date>" << std::endl;
 	}
 	output << "</gmd:dateStamp>" << std::endl;
-	output << "<Description>" << meta.GetDescription() << "</Description>" << std::endl
-		<< "<Version>" << meta.GetVersion() << "</Version>" << std::endl
+	output << "<Description>" << EscapeXMLText(meta.GetDescription()) << "</Description>" << std::endl
+		<< "<Version>" << EscapeXMLText(meta.GetVersion()) << "</Version>" << std::endl
 		<< "<SpatialReferenceSystem>" << std::endl
 		<< "<CoordinateReferenceSystem>" << std::endl
-		<< "<Identifier>" << meta.GetCoordRefSysID() << "</Identifier>" << std::endl
-		<< "<Parameter>" << meta.GetCoordRefSysParam() << "</Parameter>" << std::endl
+		<< "<Identifier>" << EscapeXMLText(meta.GetCoordRefSysID()) << "</Identifier>" << std::endl
+		<< "<Parameter>" << EscapeXMLText(meta.GetCoordRefSysParam()) << "</Parameter>" << std::endl
 		<< "</CoordinateReferenceSystem>" << std::endl
 		<< "<VerticalReferenceSystem>" << std::endl
-		<< "<Category>" << meta.GetVerticalRefSysCategory() << "</Category>" << std::endl
-		<< "<ReferenceSystem>" << meta.GetVerticalRefSysValue() << "</ReferenceSystem>" << std::endl
+		<< "<Category>" << EscapeXMLText(meta.GetVerticalRefSysCategory()) << "</Category>" << std::endl
+		<< "<ReferenceSystem>" << EscapeXMLText(meta.GetVerticalRefSysValue()) << "</ReferenceSystem>" << std::endl
 		<< "</VerticalReferenceSystem>" << std::endl
 		<< "</SpatialReferenceSystem>" << std::endl
-		<< "<ToolName>" << meta.GetToolName() << "</ToolName>" << std::endl
-		<< "<ToolVersion>" << meta.GetToolVersion() << "</ToolVersion>" << std::endl;
+		<< "<ToolName>" << EscapeXMLText(meta.GetToolName()) << "</ToolName>" << std::endl
+		<< "<ToolVersion>" << EscapeXMLText(meta.GetToolVersion()) << "</ToolVersion>" << std::endl;
 	if (v != SchemaVersion::Schema_1_0) {
-		output << "<TopicCategory>" << meta.GetTopicCategory() << "</TopicCategory>" << std::endl;
+		output << "<TopicCategory>" << EscapeXMLText(meta.GetTopicCategory()) << "</TopicCategory>" << std::endl;
 	}
 	output << "</Metadata>" << std::endl;
 	int featureClassNumber = model->GetFeatureClassCount();
@@ -135,21 +144,21 @@ bool XMLWriter::Write(geo3dml::Project* project, std::ostream& output, SchemaVer
 		<< NS_xi << std::endl
 		<< NS_xsi << std::endl
 		<< SchemaLocation(v) << ">" << std::endl;
-	output << "<Name>" << project->GetName() << "</Name>" << std::endl;
+	output << "<Name>" << EscapeXMLText(project->GetName()) << "</Name>" << std::endl;
 	const geo3dml::ProjectMetadata& meta = project->GetMetadata();
 	if (v == SchemaVersion::Schema_1_0) {
-		output << "<Description>" << meta.GetDescription() << "</Description>" << std::endl;
+		output << "<Description>" << EscapeXMLText(meta.GetDescription()) << "</Description>" << std::endl;
 	} else {
 		if (!meta.IsEmpty()) {
 			output << "<Metadata>" << std::endl
-				<< "<Description>" << meta.GetDescription() << "</Description>" << std::endl;
+				<< "<Description>" << EscapeXMLText(meta.GetDescription()) << "</Description>" << std::endl;
 			if (!meta.IsProjectInfoEmpty()) {
 				output << "<ProjectInfo>" << std::endl
-					<< "<Name>" << meta.GetProjectName() << "</Name>" << std::endl
-					<< "<Code>" << meta.GetProjectCode() << "</Code>" << std::endl
-					<< "<StartDate>" << meta.GetStartDate() << "</StartDate>" << std::endl
-					<< "<CompletedDate>" << meta.GetCompleteDate() << "</CompletedDate>" << std::endl
-					<< "<Contractor>" << meta.GetContractor() << "</Contractor>" << std::endl
+					<< "<Name>" << EscapeXMLText(meta.GetProjectName()) << "</Name>" << std::endl
+					<< "<Code>" << EscapeXMLText(meta.GetProjectCode()) << "</Code>" << std::endl
+					<< "<StartDate>" << EscapeXMLText(meta.GetStartDate()) << "</StartDate>" << std::endl
+					<< "<CompletedDate>" << EscapeXMLText(meta.GetCompleteDate()) << "</CompletedDate>" << std::endl
+					<< "<Contractor>" << EscapeXMLText(meta.GetContractor()) << "</Contractor>" << std::endl
 					<< "</ProjectInfo>" << std::endl;
 			}
 			WriteContactOfMetadata(&meta, output);
@@ -164,8 +173,10 @@ bool XMLWriter::Write(geo3dml::Project* project, std::ostream& output, SchemaVer
 			std::string modelFileName = model->GetName() + "_model.xml";
 			std::ofstream modelFile;
 			OpenXMLFileForOutput(projectDirectory_ + modelFileName, modelFile);
-			Write(model, modelFile, v);
-			output << "<Model>" << "<xi:include href=\"" << modelFileName << "\" />" << "</Model>" << std::endl;
+			if (IsOK()) {
+				Write(model, modelFile, v);
+			}
+			output << "<Model>" << "<xi:include href=\"" << EscapeXMLAttribute(modelFileName) << "\" />" << "</Model>" << std::endl;
 			if (!IsOK()) {
 				break;
 			}
@@ -181,8 +192,10 @@ bool XMLWriter::Write(geo3dml::Project* project, std::ostream& output, SchemaVer
 				std::string mapFileName = map->GetName() + "_map.xml";
 				std::ofstream mapFile;
 				OpenXMLFileForOutput(projectDirectory_ + mapFileName, mapFile);
-				Write(map, mapFile, v);
-				output << "<Map>" << "<xi:include href=\"" << mapFileName << "\" />" << "</Map>" << std::endl;
+				if (IsOK()) {
+					Write(map, mapFile, v);
+				}
+				output << "<Map>" << "<xi:include href=\"" << EscapeXMLAttribute(mapFileName) << "\" />" << "</Map>" << std::endl;
 				if (!IsOK()) {
 					break;
 				}
@@ -204,9 +217,9 @@ bool XMLWriter::Write(geo3dml::Map* map, std::ostream& output, SchemaVersion v) 
 		<< NS_se << std::endl
 		<< NS_xsi << std::endl
 		<< SchemaLocation(v) << std::endl
-		<< "ID=\"" << map->GetID() << "\">" << std::endl;
-	output << "<Name>" << map->GetName() << "</Name>" << std::endl
-		<< "<Description>" << map->GetDescription() << "</Description>" << std::endl;
+		<< "ID=\"" << EscapeXMLAttribute(map->GetID()) << "\">" << std::endl;
+	output << "<Name>" << EscapeXMLText(map->GetName()) << "</Name>" << std::endl
+		<< "<Description>" << EscapeXMLText(map->GetDescription()) << "</Description>" << std::endl;
 	int layerNumber = map->GetLayerCount();
 	if (layerNumber > 0) {
 		output << "<Layers>" << std::endl;
@@ -231,27 +244,27 @@ void XMLWriter::WriteContactOfMetadata(const geo3dml::AbstractMetadata* metadata
 	output << "<gmd:contact>" << std::endl
 		<< "<gmd:CI_ResponsibleParty>" << std::endl
 		<< "<gmd:individualName>" << std::endl
-		<< "<gco:CharacterString>" << metadata->GetResponsibleIndividualName() << "</gco:CharacterString>" << std::endl
+		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetResponsibleIndividualName()) << "</gco:CharacterString>" << std::endl
 		<< "</gmd:individualName>" << std::endl
 		<< "<gmd:organisationName>" << std::endl
-		<< "<gco:CharacterString>" << metadata->GetResponsibleOrganisationName() << "</gco:CharacterString>" << std::endl
+		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetResponsibleOrganisationName()) << "</gco:CharacterString>" << std::endl
 		<< "</gmd:organisationName>" << std::endl
 		<< "<gmd:contactInfo>" << std::endl
 		<< "<gmd:CI_Contact>" << std::endl
 		<< "<gmd:phone>" << std::endl
 		<< "<gmd:CI_Telephone>" << std::endl
 		<< "<gmd:voice>" << std::endl
-		<< "<gco:CharacterString>" << metadata->GetContactPhone() << "</gco:CharacterString>" << std::endl
+		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactPhone()) << "</gco:CharacterString>" << std::endl
 		<< "</gmd:voice>" << std::endl
 		<< "</gmd:CI_Telephone>" << std::endl
 		<< "</gmd:phone>" << std::endl
 		<< "<gmd:address>" << std::endl
 		<< "<gmd:CI_Address>" << std::endl
 		<< "<gmd:deliveryPoint>" << std::endl
-		<< "<gco:CharacterString>" << metadata->GetContactAddress() << "</gco:CharacterString>" << std::endl
+		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactAddress()) << "</gco:CharacterString>" << std::endl
 		<< "</gmd:deliveryPoint>" << std::endl
 		<< "<gmd:electronicMailAddress>" << std::endl
-		<< "<gco:CharacterString>" << metadata->GetContactEmail() << "</gco:CharacterString>" << std::endl
+		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactEmail()) << "</gco:CharacterString>" << std::endl
 		<< "</gmd:electronicMailAddress>" << std::endl
 		<< "</gmd:CI_Address>" << std::endl
 		<< "</gmd:address>" << std::endl
@@ -306,6 +319,10 @@ void XMLWriter::OpenXMLFileForOutput(const std::string& xmlFilePath, std::ofstre
 #else
 	xmlFile.open(xmlFilePath);
 #endif
+	if (!xmlFile.is_open()) {
+		SetStatus(false, "failed to open file for output: " + xmlFilePath);
+		return;
+	}
 	xmlFile.imbue(std::locale::classic());
 	xmlFile.setf(std::ios_base::fixed);
 	xmlFile.precision(6);

@@ -1,7 +1,15 @@
 #include <geo3dml/Color.h>
+#include <algorithm>
 #include <cmath>
 
 using namespace geo3dml;
+
+namespace {
+	unsigned char ColorComponentFromDouble(double v) {
+		double clamped = std::min(1.0, std::max(0.0, v));
+		return static_cast<unsigned char>(std::floor(clamped * 255.0 + 0.5));
+	}
+}
 
 Color::Color() {
 	color_ = 0;
@@ -28,37 +36,33 @@ Color::~Color() {
 }
 
 Color& Color::SetR(double r) {
-	unsigned char v = (unsigned char)((long)(std::floor((r * 255))) % 256);
-	return SetR(v);
+	return SetR(ColorComponentFromDouble(r));
 }
 
 Color& Color::SetG(double g) {
-	unsigned char v = (unsigned char)((long)(std::floor((g * 255))) % 256);
-	return SetG(v);
+	return SetG(ColorComponentFromDouble(g));
 }
 
 Color& Color::SetB(double b) {
-	unsigned char v = (unsigned char)((long)(std::floor((b * 255))) % 256);
-	return SetB(v);
+	return SetB(ColorComponentFromDouble(b));
 }
 
 Color& Color::SetA(double a) {
-	unsigned char v = (unsigned char)((long)(std::floor((a * 255))) % 256);
-	return SetA(v);
+	return SetA(ColorComponentFromDouble(a));
 }
 
 Color& Color::SetR(unsigned char r) {
-	color_ = (color_ & 0x00FFFFFF) + (r << 24);
+	color_ = (color_ & 0x00FFFFFF) + (static_cast<unsigned long>(r) << 24);
 	return *this;
 }
 
 Color& Color::SetG(unsigned char g) {
-	color_ = (color_ & 0xFF00FFFF) + (g << 16);
+	color_ = (color_ & 0xFF00FFFF) + (static_cast<unsigned long>(g) << 16);
 	return *this;
 }
 
 Color& Color::SetB(unsigned char b) {
-	color_ = (color_ & 0xFFFF00FF) + (b << 8);
+	color_ = (color_ & 0xFFFF00FF) + (static_cast<unsigned long>(b) << 8);
 	return *this;
 }
 

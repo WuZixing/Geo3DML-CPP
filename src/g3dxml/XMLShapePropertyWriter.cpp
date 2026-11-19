@@ -13,12 +13,12 @@ XMLShapePropertyWriter::~XMLShapePropertyWriter() {
 
 bool XMLShapePropertyWriter::Write(geo3dml::ShapeProperty* shapeProperty, std::ostream& output, SchemaVersion v) const {
 	output << "<ShapeProperty>" << std::endl
-		<< "<GeoDiscreteCoverage gml:id=\"" << shapeProperty->GetID() << "\">" << std::endl;
-	output << "<gml:name>" << shapeProperty->Name() << "</gml:name>" << std::endl;
+		<< "<GeoDiscreteCoverage gml:id=\"" << EscapeXMLAttribute(shapeProperty->GetID()) << "\">" << std::endl;
+	output << "<gml:name>" << EscapeXMLText(shapeProperty->Name()) << "</gml:name>" << std::endl;
 	// gml:domainSet and geo3dml:DomainSetExt
 	output << "<gml:domainSet></gml:domainSet>" << std::endl	// Element <gml:domainSet> is required by gml:AbstractCoverageType.
 		<< "<DomainSetExt>" << std::endl
-		<< "<SamplingFrame xlink:type=\"simple\" xlink:href=\"#" << shapeProperty->TargetShape() << "\" />" << std::endl
+		<< "<SamplingFrame xlink:type=\"simple\" xlink:href=\"#" << EscapeXMLAttribute(shapeProperty->TargetShape()) << "\" />" << std::endl
 		<< "<SamplingTarget>" << geo3dml::ShapeProperty::SamplingTargetToName(shapeProperty->TargetComponent()) << "</SamplingTarget>" << std::endl
 		<< "</DomainSetExt>" << std::endl;
 	// gmlcov:rangeType which is required by gmlcov:AbstractCoverageType.
@@ -89,7 +89,7 @@ void XMLShapePropertyWriter::WriteTextFieldValues(geo3dml::ShapeProperty* shapeP
 	int valueNumber = shapeProperty->GetValueCount(fieldIndex);
 	for (int i = 0; i < valueNumber; ++i) {
 		// gml 本身没有一般的 Text 数据类型，所以使用 swe:Text 对象。
-		output << "<swe:Text>" << shapeProperty->TextValue(fieldIndex, i) << "</swe:Text>" << std::endl;
+		output << "<swe:Text>" << EscapeXMLText(shapeProperty->TextValue(fieldIndex, i)) << "</swe:Text>" << std::endl;
 	}
 	output << "</gml:valueComponents>" << std::endl
 		<< "</gml:ValueArray>" << std::endl;
@@ -101,7 +101,7 @@ void XMLShapePropertyWriter::WriteCategoryFieldValues(geo3dml::ShapeProperty* sh
 	int valueNumber = shapeProperty->GetValueCount(fieldIndex);
 	for (int i = 0; i < valueNumber; ++i) {
 		// gml 本身没有一般的 Text 数据类型，所以使用 swe:Text 对象。
-		output << "<gml:Category>" << shapeProperty->TextValue(fieldIndex, i) << "</gml:Category>" << std::endl;
+		output << "<gml:Category>" << EscapeXMLText(shapeProperty->TextValue(fieldIndex, i)) << "</gml:Category>" << std::endl;
 	}
 	output << "</gml:valueComponents>" << std::endl
 		<< "</gml:ValueArray>" << std::endl;

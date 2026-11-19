@@ -85,7 +85,7 @@ bool XMLGeometryWriter::Write(geo3dml::Geometry* geo, std::ostream& output, Sche
 }
 
 void XMLGeometryWriter::WriteTIN(geo3dml::TIN* tin, std::ostream& output) {
-	output << "<GeoTin gml:id=\"" << tin->GetID() << "\">" << std::endl;
+	output << "<GeoTin gml:id=\"" << EscapeXMLAttribute(tin->GetID()) << "\">" << std::endl;
 	// vertices
 	int vertexNumber = tin->GetVertexCount();
 	if (vertexNumber > 0) {
@@ -115,7 +115,7 @@ void XMLGeometryWriter::WriteTIN(geo3dml::TIN* tin, std::ostream& output) {
 }
 
 void XMLGeometryWriter::WriteLineString(geo3dml::LineString* line, std::ostream& output) {
-	output << "<gml:LineString gml:id=\"" << line->GetID() << "\">" << std::endl;
+	output << "<gml:LineString gml:id=\"" << EscapeXMLAttribute(line->GetID()) << "\">" << std::endl;
 	double x = 0, y = 0, z = 0;
 	int vertexNumber = line->GetVertexCount();
 	output << "<gml:posList srsDimension=\"3\" count=\"" << vertexNumber << "\">" << std::endl;
@@ -128,7 +128,7 @@ void XMLGeometryWriter::WriteLineString(geo3dml::LineString* line, std::ostream&
 }
 
 void XMLGeometryWriter::WriteMultiLineString(geo3dml::MultiLineString* mLine, std::ostream& output) {
-	output << "<gml:MultiCurve gml:id=\"" << mLine->GetID() << "\">" << std::endl;
+	output << "<gml:MultiCurve gml:id=\"" << EscapeXMLAttribute(mLine->GetID()) << "\">" << std::endl;
 	double x = 0, y = 0, z = 0;
 	int lineNumber = mLine->GetLineStringCount();
 	for (int i = 0; i < lineNumber; ++i) {
@@ -148,7 +148,7 @@ void XMLGeometryWriter::WriteMultiLineString(geo3dml::MultiLineString* mLine, st
 }
 
 void XMLGeometryWriter::WritePoint(geo3dml::Point* point, std::ostream& output) {
-	output << "<gml:Point gml:id=\"" << point->GetID() << "\">" << std::endl;
+	output << "<gml:Point gml:id=\"" << EscapeXMLAttribute(point->GetID()) << "\">" << std::endl;
 	double x = 0, y = 0, z = 0;
 	point->GetPosition(x, y, z);
 	output << "<gml:pos srsDimension=\"3\">" << x << " " << y << " " << z << "</gml:pos>" << std::endl;
@@ -156,7 +156,7 @@ void XMLGeometryWriter::WritePoint(geo3dml::Point* point, std::ostream& output) 
 }
 
 void XMLGeometryWriter::WriteAnnotation(geo3dml::Annotation* annotation, std::ostream& output) {
-	output << "<GeoAnnotation gml:id=\"" << annotation->GetID() << "\">" << std::endl
+	output << "<GeoAnnotation gml:id=\"" << EscapeXMLAttribute(annotation->GetID()) << "\">" << std::endl
 		<< "<gml:pointMembers>" << std::endl;
 	double x = 0, y = 0, z = 0;
 	int ptNum = annotation->GetPointCount();
@@ -170,14 +170,14 @@ void XMLGeometryWriter::WriteAnnotation(geo3dml::Annotation* annotation, std::os
 		<< "<Labels>" << std::endl;
 	for (int i = 0; i < ptNum; ++i) {
 		std::string label = annotation->GetLabelOfPointAt(i);
-		output << "<Label IndexNo=\"" << i << "\">" << label << "</Label>" << std::endl;
+		output << "<Label IndexNo=\"" << i << "\">" << EscapeXMLText(label) << "</Label>" << std::endl;
 	}
 	output << "</Labels>" << std::endl
 		<< "</GeoAnnotation>" << std::endl;
 }
 
 void XMLGeometryWriter::WriteMultiPoint(geo3dml::MultiPoint* mPoint, std::ostream& output) {
-	output << "<gml:MultiPoint gml:id=\"" << mPoint->GetID() << "\">" << std::endl
+	output << "<gml:MultiPoint gml:id=\"" << EscapeXMLAttribute(mPoint->GetID()) << "\">" << std::endl
 		<< "<gml:pointMembers>" << std::endl;
 	double x = 0, y = 0, z = 0;
 	int ptNum = mPoint->GetPointCount();
@@ -192,7 +192,7 @@ void XMLGeometryWriter::WriteMultiPoint(geo3dml::MultiPoint* mPoint, std::ostrea
 }
 
 void XMLGeometryWriter::WriteCornerPointGrid(geo3dml::CornerPointGrid* cornerGrid, std::ostream& output) {
-	output << "<GeoCornerPointGrid gml:id=\"" << cornerGrid->GetID() << "\">" << std::endl;
+	output << "<GeoCornerPointGrid gml:id=\"" << EscapeXMLAttribute(cornerGrid->GetID()) << "\">" << std::endl;
 	int dimI = 0, dimJ = 0, dimK = 0;
 	cornerGrid->GetDimensions(dimI, dimJ, dimK);
 	output << "<Dimension>" << dimI << " " << dimJ << " " << dimK << "</Dimension>" << std::endl;
@@ -226,7 +226,7 @@ void XMLGeometryWriter::WriteCornerPointGrid(geo3dml::CornerPointGrid* cornerGri
 }
 
 void XMLGeometryWriter::WriteTriangularPrismVolume(geo3dml::TriangularPrismVolume* gtpGrid, std::ostream& output) {
-	output << "<GeoTriangularPrismVolume gml:id=\"" << gtpGrid->GetID() << "\">" << std::endl;
+	output << "<GeoTriangularPrismVolume gml:id=\"" << EscapeXMLAttribute(gtpGrid->GetID()) << "\">" << std::endl;
 	// vertices
 	int vertexNumber = gtpGrid->GetVertexCount();
 	if (vertexNumber > 0) {
@@ -257,7 +257,7 @@ void XMLGeometryWriter::WriteTriangularPrismVolume(geo3dml::TriangularPrismVolum
 }
 
 void XMLGeometryWriter::WriteRectifiedGrid(const geo3dml::RectifiedGrid* grid, std::ostream& output) {
-	output << "<gml:RectifiedGrid gml:id=\"" << grid->GetID() << "\" gml:dimension=\"3\">" << std::endl;
+	output << "<gml:RectifiedGrid gml:id=\"" << EscapeXMLAttribute(grid->GetID()) << "\" gml:dimension=\"3\">" << std::endl;
 	// limits
 	int lowI = 0, lowJ = 0, lowK = 0, highI = 0, highJ = 0, highK = 0;
 	grid->GetCellRange(lowI, lowJ, lowK, highI, highJ, highK);
@@ -286,7 +286,7 @@ void XMLGeometryWriter::WriteRectifiedGrid(const geo3dml::RectifiedGrid* grid, s
 }
 
 void XMLGeometryWriter::WriteTetrahedronVolume(const geo3dml::TetrahedronVolume* tetraVolume, std::ostream& output) {
-	output << "<GeoTetrahedronVolume gml:id=\"" << tetraVolume->GetID() << "\">" << std::endl;
+	output << "<GeoTetrahedronVolume gml:id=\"" << EscapeXMLAttribute(tetraVolume->GetID()) << "\">" << std::endl;
 	// vertices
 	int vertexNumber = tetraVolume->GetVertexCount();
 	if (vertexNumber > 0) {
@@ -316,7 +316,7 @@ void XMLGeometryWriter::WriteTetrahedronVolume(const geo3dml::TetrahedronVolume*
 }
 
 void XMLGeometryWriter::WriteCuboidVolume(const geo3dml::CuboidVolume* cuboidVolume, std::ostream& output) {
-	output << "<GeoCuboidVolume gml:id=\"" << cuboidVolume->GetID() << "\">" << std::endl;
+	output << "<GeoCuboidVolume gml:id=\"" << EscapeXMLAttribute(cuboidVolume->GetID()) << "\">" << std::endl;
 	// vertices
 	int vertexNumber = cuboidVolume->GetVertexCount();
 	if (vertexNumber > 0) {
@@ -345,7 +345,7 @@ void XMLGeometryWriter::WriteCuboidVolume(const geo3dml::CuboidVolume* cuboidVol
 }
 
 void XMLGeometryWriter::WriteTruncatedRegularGrid(const geo3dml::TruncatedRegularGrid* trGrid, std::ostream& output) {
-	output << "<GeoTruncatedRegularGrid gml:id=\"" << trGrid->GetID() << "\">" << std::endl;
+	output << "<GeoTruncatedRegularGrid gml:id=\"" << EscapeXMLAttribute(trGrid->GetID()) << "\">" << std::endl;
 	// plane grid 
 	const geo3dml::Point3D& origin = trGrid->GetPlaneGridOrigin();
 	double stepX = 0, stepY = 0;

@@ -16,14 +16,20 @@ add_executable(Geo3DMLUnitTest
   unit/geo3dml/test_rectified_grid.cpp
   unit/geo3dml/test_field_value.cpp
   unit/geo3dml/test_utils_color.cpp
+  unit/geo3dml/test_style_rule.cpp
   unit/g3dxml/test_encoding.cpp
   unit/g3dxml/test_xml_reader.cpp
   unit/g3dxml/test_layer_writer.cpp
+  unit/g3dxml/test_text_node.cpp
+  unit/g3dxml/test_material_roundtrip.cpp
   unit/g3dxml/test_roundtrip.cpp
+  unit/g3dxml/test_roundtrip_phase2.cpp
+  unit/g3dxml/RoundTripHelper.h
 )
 target_include_directories(Geo3DMLUnitTest PRIVATE
   ${GEO3DML_INCLUDE_DIRS}
   ${G3DXML_INCLUDE_DIRS}
+  ${PROJECT_SOURCE_DIR}/src/g3dxml/libxml2/include
   ${CMAKE_CURRENT_SOURCE_DIR}/unit
 )
 target_compile_definitions(Geo3DMLUnitTest PRIVATE

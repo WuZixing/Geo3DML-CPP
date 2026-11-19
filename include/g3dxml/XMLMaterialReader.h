@@ -30,6 +30,7 @@ namespace g3dxml {
 
 	private:
 		const std::string Element_DiffuseColor;
+		const std::string Element_Transparency;
 		const std::string Element_Texture;
 		const std::string Element_BaseColor;
 		const std::string Element_EmissiveColor;

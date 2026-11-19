@@ -14,11 +14,11 @@ XMLLayerWriter::~XMLLayerWriter() {
 
 bool XMLLayerWriter::Write(geo3dml::Layer* layer, std::ostream& output, SchemaVersion v) {
 	output << "<Layer>" << std::endl
-		<< "<Geo3DLayer gml:id=\"" << layer->GetID() << "\">" << std::endl
-		<< "<gml:name>" << layer->GetName() << "</gml:name>" << std::endl;
+		<< "<Geo3DLayer gml:id=\"" << EscapeXMLAttribute(layer->GetID()) << "\">" << std::endl
+		<< "<gml:name>" << EscapeXMLText(layer->GetName()) << "</gml:name>" << std::endl;
 	geo3dml::FeatureClass* bindingFC = layer->GetBindingFeatureClass();
 	if (bindingFC != NULL) {
-		output << "<FeatureClass xlink:type=\"simple\" xlink:href=\"#" << bindingFC->GetID() << "\" />" << std::endl;
+		output << "<FeatureClass xlink:type=\"simple\" xlink:href=\"#" << EscapeXMLAttribute(bindingFC->GetID()) << "\" />" << std::endl;
 	}
 	int actorNumber = layer->GetActorCount();
 	int styleNumber = layer->GetStyleCount();
@@ -32,7 +32,7 @@ bool XMLLayerWriter::Write(geo3dml::Layer* layer, std::ostream& output, SchemaVe
 			geo3dml::StyleRuleEqualTo* eqRule = new geo3dml::StyleRuleEqualTo(fieldDef.Name(), actor->GetBindingFeature()->GetID());
 			geo3dml::Symbolizer* sym = actor->MakeSymbozier();
 			if (sym != nullptr) {
-				eqRule->SetSymbolizer(actor->MakeSymbozier());
+				eqRule->SetSymbolizer(sym);
 				featureStyle->AddRule(eqRule);
 			} else {
 				delete eqRule;
@@ -56,8 +56,8 @@ bool XMLLayerWriter::Write(geo3dml::Layer* layer, std::ostream& output, SchemaVe
 
 void XMLLayerWriter::WriteStyle(geo3dml::Style* style, std::ostream& output, SchemaVersion v) {
 	output << "<Style>" << std::endl
-		<< "<Geo3DStyle gml:id=\"" << style->GetID() << "\">" << std::endl
-		<< "<gml:name>" << style->GetName() << "</gml:name>" << std::endl;
+		<< "<Geo3DStyle gml:id=\"" << EscapeXMLAttribute(style->GetID()) << "\">" << std::endl
+		<< "<gml:name>" << EscapeXMLText(style->GetName()) << "</gml:name>" << std::endl;
 	geo3dml::FeatureTypeStyle* featureStyle = dynamic_cast<geo3dml::FeatureTypeStyle*>(style);
 	if (featureStyle != NULL) {
 		WriteFeatureTypeStyle(featureStyle, output, v);
@@ -84,8 +84,8 @@ void XMLLayerWriter::WriteStyleRule(geo3dml::StyleRule* rule, std::ostream& outp
 	if (eqRule != NULL) {
 		output << "<ogc:Filter>" << std::endl
 			<< "<ogc:PropertyIsEqualTo>" << std::endl
-			<< "<ogc:PropertyName>" << eqRule->GetFieldName() << "</ogc:PropertyName>" << std::endl
-			<< "<ogc:Literal>" << eqRule->GetValueLiteral() << "</ogc:Literal>" << std::endl
+			<< "<ogc:PropertyName>" << EscapeXMLText(eqRule->GetFieldName()) << "</ogc:PropertyName>" << std::endl
+			<< "<ogc:Literal>" << EscapeXMLText(eqRule->GetValueLiteral()) << "</ogc:Literal>" << std::endl
 			<< "</ogc:PropertyIsEqualTo>" << std::endl
 			<< "</ogc:Filter>" << std::endl;
 	}
@@ -181,8 +181,8 @@ void XMLLayerWriter::WriteMaterial(const geo3dml::PBRMaterial& m, std::ostream& 
 		if (texture.IsValid()) {
 			output << "<Texture>" << std::endl
 				<< "<ParameterizedTextureType>" << std::endl
-				<< "<ImageURI>" << texture.GetImageURI() << "</ImageURI>" << std::endl
-				<< "<MimeType>" << texture.GetImageMime() << "</MimeType>" << std::endl
+				<< "<ImageURI>" << EscapeXMLText(texture.GetImageURI()) << "</ImageURI>" << std::endl
+				<< "<MimeType>" << EscapeXMLText(texture.GetImageMime()) << "</MimeType>" << std::endl
 				<< "<WrapMode>";
 			switch (texture.GetWrapMode()) {
 			case geo3dml::Texture::WrapMode::Repeat:
@@ -243,8 +243,8 @@ void XMLLayerWriter::WriteTexture(const std::string& texTag, const geo3dml::Text
 		<< "<ParameterizedTexture>" << std::endl;
 	if (!tex.IsImageEmpty()) {
 		output << "<Image>" << std::endl
-			<< "<URI>" << tex.GetImageURI() << "</URI>" << std::endl
-			<< "<MimeType>" << tex.GetImageMime() << "</MimeType>" << std::endl
+			<< "<URI>" << EscapeXMLText(tex.GetImageURI()) << "</URI>" << std::endl
+			<< "<MimeType>" << EscapeXMLText(tex.GetImageMime()) << "</MimeType>" << std::endl
 			<< "</Image>" << std::endl;
 	}
 	if (!tex.IsGBSymbolEmpty()) {
@@ -252,9 +252,9 @@ void XMLLayerWriter::WriteTexture(const std::string& texTag, const geo3dml::Text
 		const geo3dml::Color& strokeColor = gbSymbol.GetStrokeColor();
 		const geo3dml::Color& fillColor = gbSymbol.GetFillColor();
 		output << "<GBSymbol>" << std::endl
-			<< "<Code>" << gbSymbol.GetCode() << "</Code>" << std::endl
+			<< "<Code>" << EscapeXMLText(gbSymbol.GetCode()) << "</Code>" << std::endl
 			<< "<Stroke>" << strokeColor.R() << ' ' << strokeColor.G() << ' ' << strokeColor.B() << "</Stroke>" << std::endl
-			<< "<Fill>" << strokeColor.R() << ' ' << strokeColor.G() << ' ' << strokeColor.B() << "</Fill>" << std::endl
+			<< "<Fill>" << fillColor.R() << ' ' << fillColor.G() << ' ' << fillColor.B() << "</Fill>" << std::endl
 			<< "</GBSymbol>" << std::endl;
 	}
 	output << "<WrapMode>";

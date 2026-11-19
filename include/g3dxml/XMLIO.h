@@ -23,6 +23,11 @@ namespace g3dxml {
 		bool IsOK() const;
 		std::string Error() const;
 
+		/// @brief 转义XML文本内容中的特殊字符（&、<、>）。
+		static std::string EscapeXMLText(const std::string& text);
+		/// @brief 转义XML属性值中的特殊字符（&、<、>、双引号、单引号）。
+		static std::string EscapeXMLAttribute(const std::string& value);
+
 	protected:
 		void SetStatus(bool isOK, const std::string& message = "");
 

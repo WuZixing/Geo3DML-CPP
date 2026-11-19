@@ -39,6 +39,14 @@ TEST(FieldTest, CopyConstructionCopiesDefinition) {
 	EXPECT_EQ(copy.Description(), field.Description());
 }
 
+TEST(FieldTest, CopyConstructionPreservesNoDataValue) {
+	geo3dml::Field field;
+	field.Name("depth").DataType(geo3dml::Field::Double).NoDataValue("-999.5");
+	geo3dml::Field copy(field);
+	EXPECT_EQ(copy.NoDataValue(), "-999.5");
+	EXPECT_DOUBLE_EQ(copy.NoDataAsDouble(), -999.5);
+}
+
 TEST(FieldTest, NoDataConversions) {
 	geo3dml::Field field;
 	field.DataType(geo3dml::Field::Double).NoDataValue("-999.5");

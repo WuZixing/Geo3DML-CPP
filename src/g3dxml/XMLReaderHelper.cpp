@@ -119,44 +119,44 @@ bool XMLReaderHelper::IsRelativePath(const std::string& path) {
 }
 
 bool XMLReaderHelper::TextNode(xmlTextReaderPtr reader, const std::string& element, std::string& str) {
-	int status = xmlTextReaderRead(reader);
-	if (status != 1) {
-		str = FormatErrorMessageWithPosition(reader, "can not read element " + element);
-		return false;
-	}
 	str = "";
-	bool metEndElement = false;
+	if (xmlTextReaderIsEmptyElement(reader)) {
+		return true;
+	}
+	int depth = 0;
+	int status = xmlTextReaderRead(reader);
 	while (status == 1) {
 		int nodeType = xmlTextReaderNodeType(reader);
-		switch (nodeType) {
-		case XML_READER_TYPE_TEXT: {
+		const char* localName = (const char*)xmlTextReaderConstLocalName(reader);
+		if (nodeType == XML_READER_TYPE_END_ELEMENT) {
+			if (depth == 0) {
+				if (localName != NULL && geo3dml::IsiEqual(localName, element)) {
+					return true;
+				}
+				str = FormatErrorMessageWithPosition(reader, "unexpected end element " + std::string(localName == NULL ? "" : localName));
+				return false;
+			}
+			--depth;
+		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
+			if (!xmlTextReaderIsEmptyElement(reader)) {
+				++depth;
+			}
+		} else if (nodeType == XML_READER_TYPE_TEXT || nodeType == XML_READER_TYPE_CDATA || nodeType == XML_READER_TYPE_SIGNIFICANT_WHITESPACE) {
 			const xmlChar* v = xmlTextReaderConstValue(reader);
-			if (v) {
-				str = (const char*)v;
+			if (v != NULL) {
+				str += (const char*)v;
 			}
-			break;
-		}
-		case XML_READER_TYPE_END_ELEMENT: {
-			const char* localName = (const char*)xmlTextReaderConstLocalName(reader);
-			if (localName != NULL && geo3dml::IsiEqual(localName, element)) {
-				metEndElement = true;
+		} else if (nodeType == XML_READER_TYPE_ENTITY_REFERENCE) {
+			xmlChar* v = xmlTextReaderValue(reader);
+			if (v != NULL) {
+				str += (const char*)v;
+				xmlFree(v);
 			}
-			break;
-		}
-		default:
-			break;
-		}
-		if (metEndElement) {
-			break;
 		}
 		status = xmlTextReaderRead(reader);
 	}
-	if (metEndElement) {
-		return true;
-	} else {
-		str = FormatErrorMessageWithPosition(reader, "missing end element of " + element);
-		return false;
-	}
+	str = FormatErrorMessageWithPosition(reader, "missing end element of " + element);
+	return false;
 }
 
 std::string XMLReaderHelper::AttributeGMLID(xmlTextReaderPtr reader) {

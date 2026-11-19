@@ -16,8 +16,8 @@ XMLFeatureClassWriter::~XMLFeatureClassWriter() {
 
 bool XMLFeatureClassWriter::Write(geo3dml::FeatureClass* fc, std::ostream& output, SchemaVersion v) {
 	output << "<FeatureClass>" << std::endl
-		<< "<GeoFeatureClass gml:id=\"" << fc->GetID() << "\">" << std::endl;
-	output << "<gml:name>" << fc->GetName() << "</gml:name>" << std::endl;
+		<< "<GeoFeatureClass gml:id=\"" << EscapeXMLAttribute(fc->GetID()) << "\">" << std::endl;
+	output << "<gml:name>" << EscapeXMLText(fc->GetName()) << "</gml:name>" << std::endl;
 	WriteSchema(fc, output);
 	WriteFeatures(fc, output, v);
 	output << "</GeoFeatureClass>" << std::endl
@@ -53,8 +53,8 @@ void XMLFeatureClassWriter::WriteFeatures(geo3dml::FeatureClass* fc, std::ostrea
 
 void XMLFeatureClassWriter::WriteFeature(geo3dml::Feature* feature, std::ostream& output, SchemaVersion v) {
 	output << "<Feature>" << std::endl
-		<< "<GeoFeature gml:id=\"" << feature->GetID() << "\">" << std::endl;
-	output << "<gml:name>" << feature->GetName() << "</gml:name>" << std::endl;
+		<< "<GeoFeature gml:id=\"" << EscapeXMLAttribute(feature->GetID()) << "\">" << std::endl;
+	output << "<gml:name>" << EscapeXMLText(feature->GetName()) << "</gml:name>" << std::endl;
 	// Fields
 	std::vector<std::string> fieldNames = feature->GetFieldNames();
 	size_t fieldNumber = fieldNames.size();
@@ -65,12 +65,12 @@ void XMLFeatureClassWriter::WriteFeature(geo3dml::Feature* feature, std::ostream
 			if (fv == nullptr) {
 				continue;
 			}
-			output << "<Field Name=\"" << fv->FieldName() << "\">" << std::endl;
+			output << "<Field Name=\"" << EscapeXMLAttribute(fv->FieldName()) << "\">" << std::endl;
 			std::string elementName = XMLFieldReader::ValueTypeToName(fv->ValueType());
 			output << "<swe:" << elementName << ">" << std::endl;
 			switch (fv->ValueType()) {
 			case geo3dml::Field::Text: {
-				output << "<swe:value>" << fv->GetString() << "</swe:value>" << std::endl;
+				output << "<swe:value>" << EscapeXMLText(fv->GetString()) << "</swe:value>" << std::endl;
 				break;
 			}
 			case geo3dml::Field::Double: {

@@ -17,7 +17,12 @@ StyleRule::~StyleRule() {
 }
 
 void StyleRule::SetSymbolizer(Symbolizer* sym) {
-	symbolizer_ = sym;
+	if (symbolizer_ != sym) {
+		if (symbolizer_ != NULL) {
+			delete symbolizer_;
+		}
+		symbolizer_ = sym;
+	}
 }
 
 Symbolizer* StyleRule::GetSymbolizer() const {
