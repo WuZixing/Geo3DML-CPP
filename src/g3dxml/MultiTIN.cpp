@@ -33,6 +33,9 @@ geo3dml::MultiTIN* MultiTIN::Read(xmlTextReaderPtr reader) {
 					mTin->AddTIN(tin);
 					delete tin;
 					tin = nullptr;
+				} else {
+					SetStatus(false, tinReader.Error());
+					break;
 				}
 			}
 		}

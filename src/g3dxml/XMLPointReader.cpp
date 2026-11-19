@@ -26,17 +26,26 @@ geo3dml::Point* XMLPointReader::ReadPoint(xmlTextReaderPtr reader) {
 		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
 			if (geo3dml::IsiEqual(localName, "pos")) {
 				std::string strSrsDimension = XMLReaderHelper::Attribute(reader, "srsDimension");
-				int srsDimension = atoi(strSrsDimension.c_str());
+				int srsDimension = 3;
+				if (!strSrsDimension.empty() && !XMLReaderHelper::ParseInteger(strSrsDimension, srsDimension)) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid srsDimension: " + strSrsDimension));
+					break;
+				}
+				if (srsDimension != 2 && srsDimension != 3) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "unsupported srsDimension: " + strSrsDimension));
+					break;
+				}
 				std::string posList;
 				if (!XMLReaderHelper::TextNode(reader, "pos", posList)) {
 					SetStatus(false, posList);
 					break;
 				}
-				char* end = NULL;
-				double x = strtod(posList.c_str(), &end);
-				double y = strtod(end, &end);
-				double z = strtod(end, NULL);
-				pt->SetPosition(x, y, z);
+				std::vector<double> xyz;
+				if (!XMLReaderHelper::ParseDoubleList(posList, srsDimension, xyz)) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid pos: " + posList));
+					break;
+				}
+				pt->SetPosition(xyz[0], xyz[1], srsDimension > 2 ? xyz[2] : 0.0);
 			}
 		}
 		status = xmlTextReaderRead(reader);

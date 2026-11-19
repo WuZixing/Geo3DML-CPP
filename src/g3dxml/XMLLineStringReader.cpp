@@ -26,29 +26,47 @@ geo3dml::LineString* XMLLineStringReader::ReadLineString(xmlTextReaderPtr reader
 		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
 			if (geo3dml::IsiEqual(localName, "posList")) {
 				std::string strSrsDimension = XMLReaderHelper::Attribute(reader, "srsDimension");
+				int srsDimension = 3;
+				if (!strSrsDimension.empty() && !XMLReaderHelper::ParseInteger(strSrsDimension, srsDimension)) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid srsDimension: " + strSrsDimension));
+					break;
+				}
+				if (srsDimension != 2 && srsDimension != 3) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "unsupported srsDimension: " + strSrsDimension));
+					break;
+				}
 				std::string strCount = XMLReaderHelper::Attribute(reader, "count");
-				int srsDimension = atoi(strSrsDimension.c_str());
-				int count = atoi(strCount.c_str());
+				int count = -1;
+				if (!strCount.empty()) {
+					if (!XMLReaderHelper::ParseInteger(strCount, count) || count < 1) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid count: " + strCount));
+						break;
+					}
+				}
 				std::string posList;
 				if (!XMLReaderHelper::TextNode(reader, "posList", posList)) {
 					SetStatus(false, posList);
 					break;
 				}
-				int posCount = srsDimension * count;
-				if (posCount >= 3) {
-					char* end = NULL;
-					double x = strtod(posList.c_str(), &end);
-					double y = strtod(end, &end);
-					double z = strtod(end, &end);
+				std::vector<double> coordinates;
+				if (!XMLReaderHelper::ParseDoubleList(posList, -1, coordinates)) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid posList: " + posList));
+					break;
+				}
+				if (coordinates.size() % srsDimension != 0) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "posList size does not match srsDimension"));
+					break;
+				}
+				size_t vertexCount = coordinates.size() / srsDimension;
+				if (count >= 0 && vertexCount != static_cast<size_t>(count)) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "posList size does not match count"));
+					break;
+				}
+				for (size_t v = 0; v < vertexCount; ++v) {
+					double x = coordinates[v * srsDimension];
+					double y = coordinates[v * srsDimension + 1];
+					double z = srsDimension > 2 ? coordinates[v * srsDimension + 2] : 0.0;
 					line->AddVertex(x, y, z);
-					posCount -= 3;
-					while (posCount > 0) {
-						x = strtod(end, &end);
-						y = strtod(end, &end);
-						z = strtod(end, &end);
-						line->AddVertex(x, y, z);
-						posCount -= 3;
-					}
 				}
 			}
 		}

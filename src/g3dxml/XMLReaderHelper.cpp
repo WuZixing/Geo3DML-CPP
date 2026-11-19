@@ -3,7 +3,11 @@
 #include <fstream>
 #include <sstream>
 #include <cmath>
-#include <regex>
+#include <cctype>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
+#include <cwctype>
 #include <geo3dml/Utils.h>
 
 using namespace g3dxml;
@@ -59,18 +63,36 @@ std::string XMLReaderHelper::DectectFileEncoding(const std::string& filePath) {
 			}
 		}
 		f.close();
-		size_t pos = firstLine.find("encoding=");
-		if (pos != std::string::npos) {
-			size_t first_quote = firstLine.find('"', pos);
-			size_t last_quote = firstLine.find('"', first_quote + 1);
-			if (first_quote != std::string::npos && last_quote != std::string::npos) {
-				return firstLine.substr(first_quote + 1, last_quote - first_quote - 1);
-			} else {
-				return "";
-			}
-		} else {
+		if (firstLine.empty()) {
 			return "";
 		}
+		size_t pos = firstLine.find("encoding");
+		if (pos == std::string::npos) {
+			return "UTF-8";
+		}
+		pos += 8;
+		while (pos < firstLine.size() && std::isspace(static_cast<unsigned char>(firstLine[pos]))) {
+			++pos;
+		}
+		if (pos >= firstLine.size() || firstLine[pos] != '=') {
+			return "";
+		}
+		++pos;
+		while (pos < firstLine.size() && std::isspace(static_cast<unsigned char>(firstLine[pos]))) {
+			++pos;
+		}
+		if (pos >= firstLine.size()) {
+			return "";
+		}
+		char quote = firstLine[pos];
+		if (quote != '"' && quote != '\'') {
+			return "";
+		}
+		size_t endQuote = firstLine.find(quote, pos + 1);
+		if (endQuote == std::string::npos) {
+			return "";
+		}
+		return firstLine.substr(pos + 1, endQuote - pos - 1);
 	} else {
 		return "";
 	}
@@ -92,23 +114,20 @@ std::string XMLReaderHelper::FormatErrorMessageAboutEncoding(const std::string& 
 
 bool XMLReaderHelper::IsRelativePath(const std::string& path) {
 #if defined(_WIN32)
-	bool isRelative = true;
 	wchar_t* wPath = __xmlIOWin32UTF8ToWChar(path.c_str());
-	if (wPath != NULL) {
-		std::wregex re(L"^[a-zA-Z]:\\\\.*$");
-		std::wcmatch m;
-		if (std::regex_match(wPath, m, re)) {
-			isRelative = false;
-		}
-		xmlFree(wPath);
-	} else {
-		std::regex re("^[a-zA-Z]:\\\\.*$");
-		std::cmatch m;
-		if (std::regex_match(path.c_str(), m, re)) {
-			isRelative = false;
-		}
+	if (wPath == NULL) {
+		return true;
 	}
-	return isRelative;
+	std::wstring widePath(wPath);
+	xmlFree(wPath);
+	if (widePath.size() >= 2 && widePath[0] == L'\\' && widePath[1] == L'\\') {
+		return false;
+	}
+	if (widePath.size() >= 3 && std::iswalpha(widePath[0]) && widePath[1] == L':'
+		&& (widePath[2] == L'\\' || widePath[2] == L'/')) {
+		return false;
+	}
+	return true;
 #else
 	if (!path.empty() && path.at(0) == '/') {
 		return false;
@@ -192,4 +211,78 @@ std::string XMLReaderHelper::FormatErrorMessageWithPosition(xmlTextReaderPtr rea
 	std::ostringstream ostr;
 	ostr << "line " << xmlTextReaderGetParserLineNumber(reader) << ", column " << xmlTextReaderGetParserColumnNumber(reader) << ": " << message;
 	return ostr.str();
+}
+
+bool XMLReaderHelper::ParseInteger(const std::string& text, int& value) {
+	std::vector<int> values;
+	if (!ParseIntegerList(text, 1, values)) {
+		return false;
+	}
+	value = values[0];
+	return true;
+}
+
+bool XMLReaderHelper::ParseDouble(const std::string& text, double& value) {
+	std::vector<double> values;
+	if (!ParseDoubleList(text, 1, values)) {
+		return false;
+	}
+	value = values[0];
+	return true;
+}
+
+bool XMLReaderHelper::ParseIntegerList(const std::string& text, int expectedCount, std::vector<int>& values) {
+	values.clear();
+	const char* cursor = text.c_str();
+	char* end = nullptr;
+	while (*cursor != '\0') {
+		while (std::isspace(static_cast<unsigned char>(*cursor))) {
+			++cursor;
+		}
+		if (*cursor == '\0') {
+			break;
+		}
+		errno = 0;
+		long long v = std::strtoll(cursor, &end, 10);
+		if (end == cursor || errno == ERANGE || v < INT_MIN || v > INT_MAX) {
+			return false;
+		}
+		values.push_back(static_cast<int>(v));
+		cursor = end;
+	}
+	if (values.empty()) {
+		return false;
+	}
+	if (expectedCount >= 0 && values.size() != static_cast<size_t>(expectedCount)) {
+		return false;
+	}
+	return true;
+}
+
+bool XMLReaderHelper::ParseDoubleList(const std::string& text, int expectedCount, std::vector<double>& values) {
+	values.clear();
+	const char* cursor = text.c_str();
+	char* end = nullptr;
+	while (*cursor != '\0') {
+		while (std::isspace(static_cast<unsigned char>(*cursor))) {
+			++cursor;
+		}
+		if (*cursor == '\0') {
+			break;
+		}
+		errno = 0;
+		double v = std::strtod(cursor, &end);
+		if (end == cursor || errno == ERANGE || !std::isfinite(v)) {
+			return false;
+		}
+		values.push_back(v);
+		cursor = end;
+	}
+	if (values.empty()) {
+		return false;
+	}
+	if (expectedCount >= 0 && values.size() != static_cast<size_t>(expectedCount)) {
+		return false;
+	}
+	return true;
 }

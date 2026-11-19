@@ -21,7 +21,9 @@ namespace g3dxml {
 
 	private:
 		bool ReadPillar(xmlTextReaderPtr reader, geo3dml::CornerPointGrid* grid);
-		bool ReadCells(xmlTextReaderPtr reader, geo3dml::CornerPointGrid* grid);
+		/// @brief 读取体元列表。
+		/// @param pillarCount 已读取的pillar数目。体元坐标依赖pillar，数目不足时报错。
+		bool ReadCells(xmlTextReaderPtr reader, geo3dml::CornerPointGrid* grid, int pillarCount);
 		bool ReadCell(xmlTextReaderPtr reader, geo3dml::CornerPointGrid* grid, int i, int j, int k, const std::string& zValueTag = "elevation");
 		void ComputeZByElevation(const double headPosOfPillar[3], const double tailPosOfPillar[3], const double& z, double pos[3]);
 		void ComputeZByLength(const double headPosOfPillar[3], const double tailPosOfPillar[3], const double& len, double pos[3]);

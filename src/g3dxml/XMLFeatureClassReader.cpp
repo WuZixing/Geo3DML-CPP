@@ -79,6 +79,7 @@ bool XMLFeatureClassReader::ReadSchema(xmlTextReaderPtr reader, geo3dml::Feature
 				geo3dml::Field field;
 				XMLFieldReader fieldReader;
 				if (!fieldReader.ReadField(reader, &field)) {
+					SetStatus(false, fieldReader.Error());
 					break;
 				} else {
 					f->AddField(field);

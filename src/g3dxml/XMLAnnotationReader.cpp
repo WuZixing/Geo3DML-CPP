@@ -51,23 +51,36 @@ geo3dml::Annotation* XMLAnnotationReader::ReadAnnotation(xmlTextReaderPtr reader
 
 bool XMLAnnotationReader::ReadPos(xmlTextReaderPtr reader, geo3dml::Annotation* annotation) {
 	std::string strSrsDimension = XMLReaderHelper::Attribute(reader, "srsDimension");
-	int srsDimension = atoi(strSrsDimension.c_str());
+	int srsDimension = 3;
+	if (!strSrsDimension.empty() && !XMLReaderHelper::ParseInteger(strSrsDimension, srsDimension)) {
+		SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid srsDimension: " + strSrsDimension));
+		return false;
+	}
+	if (srsDimension != 2 && srsDimension != 3) {
+		SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "unsupported srsDimension: " + strSrsDimension));
+		return false;
+	}
 	std::string posList;
 	if (!XMLReaderHelper::TextNode(reader, Element_Pos, posList)) {
 		SetStatus(false, posList);
 		return false;
 	}
-	char* end = NULL;
-	double x = strtod(posList.c_str(), &end);
-	double y = strtod(end, &end);
-	double z = strtod(end, NULL);
-	annotation->AddPoint(x, y, z);
+	std::vector<double> xyz;
+	if (!XMLReaderHelper::ParseDoubleList(posList, srsDimension, xyz)) {
+		SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid pos: " + posList));
+		return false;
+	}
+	annotation->AddPoint(xyz[0], xyz[1], srsDimension > 2 ? xyz[2] : 0.0);
 	return true;
 }
 
 bool XMLAnnotationReader::ReadLabel(xmlTextReaderPtr reader, geo3dml::Annotation* annotation) {
 	std::string index = XMLReaderHelper::Attribute(reader, "IndexNo");
-	long idx = strtol(index.c_str(), NULL, 10);
+	int idx = 0;
+	if (!XMLReaderHelper::ParseInteger(index, idx) || idx < 0 || idx >= annotation->GetPointCount()) {
+		SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "label IndexNo out of range: " + index));
+		return false;
+	}
 	std::string label;
 	if (XMLReaderHelper::TextNode(reader, Element_Label, label)) {
 		annotation->SetLabelOfPointAt(idx, label);

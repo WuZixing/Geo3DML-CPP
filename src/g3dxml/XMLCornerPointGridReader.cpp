@@ -1,6 +1,7 @@
 #include <g3dxml/XMLCornerPointGridReader.h>
 #include <libxml/xmlreader.h>
 #include <geo3dml/Utils.h>
+#include <climits>
 #include <cmath>
 
 using namespace g3dxml;
@@ -23,6 +24,7 @@ XMLCornerPointGridReader::~XMLCornerPointGridReader() {
 geo3dml::CornerPointGrid* XMLCornerPointGridReader::ReadCornerPointGrid(xmlTextReaderPtr reader) {
 	geo3dml::CornerPointGrid* grid = NULL;
 	std::string id = XMLReaderHelper::AttributeGMLID(reader);
+	int pillarCount = 0;
 	int status = xmlTextReaderRead(reader);
 	while (status == 1) {
 		const char* localName = (const char*)xmlTextReaderConstLocalName(reader);
@@ -34,11 +36,21 @@ geo3dml::CornerPointGrid* XMLCornerPointGridReader::ReadCornerPointGrid(xmlTextR
 				std::string dims;
 				if (XMLReaderHelper::TextNode(reader, Element_Dimension, dims)) {
 					if (grid == NULL) {
-						char* end = NULL;
-						long dimI = strtol(dims.c_str(), &end, 10);
-						long dimJ = strtol(end, &end, 10);
-						long dimK = strtol(end, NULL, 10);
-						grid = g3dFactory_->NewCornerPointGrid(dimI, dimJ, dimK);
+						std::vector<int> d;
+						if (!XMLReaderHelper::ParseIntegerList(dims, 3, d)) {
+							SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid grid dimension: " + dims));
+							break;
+						}
+						const int maxDim = 100000;
+						const long long maxCellCount = 10000000;
+						long long cellCount = static_cast<long long>(d[0]) * d[1] * d[2];
+						long long pillarTotal = (static_cast<long long>(d[0]) + 1) * (d[1] + 1);
+						if (d[0] < 1 || d[1] < 1 || d[2] < 1 || d[0] > maxDim || d[1] > maxDim || d[2] > maxDim
+							|| cellCount > maxCellCount || pillarTotal > INT_MAX) {
+							SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "grid dimension out of supported range: " + dims));
+							break;
+						}
+						grid = g3dFactory_->NewCornerPointGrid(d[0], d[1], d[2]);
 						grid->SetID(id);
 					}
 				} else {
@@ -49,13 +61,14 @@ geo3dml::CornerPointGrid* XMLCornerPointGridReader::ReadCornerPointGrid(xmlTextR
 				if (!ReadPillar(reader, grid)) {
 					break;
 				}
+				++pillarCount;
 			} else if (geo3dml::IsiEqual(localName, Element_Cells)) {
-				if (!ReadCells(reader, grid)) {
+				if (!ReadCells(reader, grid, pillarCount)) {
 					break;
 				}
 			}
 		}
-		status = status = xmlTextReaderRead(reader);
+		status = xmlTextReaderRead(reader);
 	}
 	if (status != 1) {
 		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "missing end element of " + Element);
@@ -86,10 +99,14 @@ bool XMLCornerPointGridReader::ReadPillar(xmlTextReaderPtr reader, geo3dml::Corn
 			if (geo3dml::IsiEqual(localName, Element_Pillar_HeadPos)) {
 				std::string coordinates;
 				if (XMLReaderHelper::TextNode(reader, Element_Pillar_HeadPos, coordinates)) {
-					char* end = NULL;
-					headPos[0] = strtod(coordinates.c_str(), &end);
-					headPos[1] = strtod(end, &end);
-					headPos[2] = strtod(end, NULL);
+					std::vector<double> xyz;
+					if (!XMLReaderHelper::ParseDoubleList(coordinates, 3, xyz)) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid pillar head position: " + coordinates));
+						break;
+					}
+					headPos[0] = xyz[0];
+					headPos[1] = xyz[1];
+					headPos[2] = xyz[2];
 					hPosReady = true;
 				} else {
 					SetStatus(false, coordinates);
@@ -98,10 +115,14 @@ bool XMLCornerPointGridReader::ReadPillar(xmlTextReaderPtr reader, geo3dml::Corn
 			} else if (geo3dml::IsiEqual(localName, Element_Pillar_TailPos)) {
 				std::string coordinates;
 				if (XMLReaderHelper::TextNode(reader, Element_Pillar_TailPos, coordinates)) {
-					char* end = NULL;
-					tailPos[0] = strtod(coordinates.c_str(), &end);
-					tailPos[1] = strtod(end, &end);
-					tailPos[2] = strtod(end, NULL);
+					std::vector<double> xyz;
+					if (!XMLReaderHelper::ParseDoubleList(coordinates, 3, xyz)) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid pillar tail position: " + coordinates));
+						break;
+					}
+					tailPos[0] = xyz[0];
+					tailPos[1] = xyz[1];
+					tailPos[2] = xyz[2];
 					tPosReady = true;
 				} else {
 					SetStatus(false, coordinates);
@@ -118,12 +139,15 @@ bool XMLCornerPointGridReader::ReadPillar(xmlTextReaderPtr reader, geo3dml::Corn
 		if (status != 1) {
 			std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "missing end element of " + Element_Pillar);
 			SetStatus(false, err);
+		} else {
+			std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "missing HeadPos or TailPos of pillar");
+			SetStatus(false, err);
 		}
 		return false;
 	}
 }
 
-bool XMLCornerPointGridReader::ReadCells(xmlTextReaderPtr reader, geo3dml::CornerPointGrid* grid) {
+bool XMLCornerPointGridReader::ReadCells(xmlTextReaderPtr reader, geo3dml::CornerPointGrid* grid, int pillarCount) {
 	if (grid == NULL) {
 		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid geo3dml::CornerPointGrid object for reading cells");
 		SetStatus(false, err);
@@ -131,7 +155,22 @@ bool XMLCornerPointGridReader::ReadCells(xmlTextReaderPtr reader, geo3dml::Corne
 	}
 	int dimI = 0, dimJ = 0, dimK = 0;
 	grid->GetDimensions(dimI, dimJ, dimK);
+	long long requiredPillarCount = (static_cast<long long>(dimI) + 1) * (dimJ + 1);
+	if (pillarCount < requiredPillarCount) {
+		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "not enough pillars for cells");
+		SetStatus(false, err);
+		return false;
+	}
 	std::string attrZValue = XMLReaderHelper::Attribute(reader, "ZValue");
+	if (attrZValue.empty()) {
+		attrZValue = "elevation";
+	} else if (!geo3dml::IsiEqual(attrZValue, "elevation") && !geo3dml::IsiEqual(attrZValue, "length")) {
+		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "unknown ZValue type: " + attrZValue);
+		SetStatus(false, err);
+		return false;
+	}
+	long long totalCellCount = static_cast<long long>(dimI) * dimJ * dimK;
+	long long readCellCount = 0;
 	int i = 0, j = 0, k = 0;
 	int status = xmlTextReaderRead(reader);
 	while (status == 1) {
@@ -141,10 +180,16 @@ bool XMLCornerPointGridReader::ReadCells(xmlTextReaderPtr reader, geo3dml::Corne
 			break;
 		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
 			if (geo3dml::IsiEqual(localName, Element_Cell)) {
+				if (readCellCount >= totalCellCount) {
+					std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "too many cells for the declared dimension");
+					SetStatus(false, err);
+					break;
+				}
 				// read the cell: (i, j, k).
 				if (!ReadCell(reader, grid, i, j, k, attrZValue)) {
 					break;
 				}
+				++readCellCount;
 				++i;
 				if (i >= dimI) {
 					++j;
@@ -171,7 +216,15 @@ bool XMLCornerPointGridReader::ReadCell(xmlTextReaderPtr reader, geo3dml::Corner
 		// Try to find the deprecated attribute "cellv".
 		attrValid = XMLReaderHelper::Attribute(reader, "cellv");
 	}
-	bool beValid = strtol(attrValid.c_str(), NULL, 10) != 0;
+	bool beValid = true;
+	if (!attrValid.empty()) {
+		int validFlag = 0;
+		if (!XMLReaderHelper::ParseInteger(attrValid, validFlag)) {
+			SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid cell Valid attribute: " + attrValid));
+			return false;
+		}
+		beValid = validFlag != 0;
+	}
 
 	// z values from XML data.
 	std::string coordinates;
@@ -179,15 +232,19 @@ bool XMLCornerPointGridReader::ReadCell(xmlTextReaderPtr reader, geo3dml::Corner
 		SetStatus(false, coordinates);
 		return false;
 	}
-	char* end = NULL;
-	double bottomFrontLeftZ = strtod(coordinates.c_str(), &end);
-	double bottomFrontRightZ = strtod(end, &end);
-	double bottomBackLeftZ = strtod(end, &end);
-	double bottomBackRightZ = strtod(end, &end);
-	double topFrontLeftZ = strtod(end, &end);
-	double topFrontRightZ = strtod(end, &end);
-	double topBackLeftZ = strtod(end, &end);
-	double topBackRightZ = strtod(end, NULL);
+	std::vector<double> zValues;
+	if (!XMLReaderHelper::ParseDoubleList(coordinates, 8, zValues)) {
+		SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid cell z values: " + coordinates));
+		return false;
+	}
+	double bottomFrontLeftZ = zValues[0];
+	double bottomFrontRightZ = zValues[1];
+	double bottomBackLeftZ = zValues[2];
+	double bottomBackRightZ = zValues[3];
+	double topFrontLeftZ = zValues[4];
+	double topFrontRightZ = zValues[5];
+	double topBackLeftZ = zValues[6];
+	double topBackRightZ = zValues[7];
 
 	// four pillars around the cell.
 	double headOfBottomLeftPillar[3], tailOfBottomLeftPillar[3];

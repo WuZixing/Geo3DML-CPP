@@ -33,6 +33,9 @@ geo3dml::MultiLineString* XMLMultiLineStringReader::ReadMultiLineString(xmlTextR
 					lines->AddLineString(line);
 					delete line;
 					line = nullptr;
+				} else {
+					SetStatus(false, lineReader.Error());
+					break;
 				}
 			}
 		}

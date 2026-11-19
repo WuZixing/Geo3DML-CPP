@@ -52,15 +52,14 @@ geo3dml::CuboidVolume* XMLCuboidVolumeReader::ReadCuboidVolume(xmlTextReaderPtr 
 }
 
 bool XMLCuboidVolumeReader::ReadVertex(xmlTextReaderPtr reader, geo3dml::CuboidVolume* cuboidVolume) {
-	// std::string index = XMLReaderHelper::Attribute(reader, "IndexNo");
-	// long idx = strtol(index.c_str(), nullptr, 10);
 	std::string coordinates;
 	if (XMLReaderHelper::TextNode(reader, Element_Vertex, coordinates)) {
-		char* end = nullptr;
-		double x = strtod(coordinates.c_str(), &end);
-		double y = strtod(end, &end);
-		double z = strtod(end, nullptr);
-		cuboidVolume->AppendVertex(x, y, z);
+		std::vector<double> xyz;
+		if (!XMLReaderHelper::ParseDoubleList(coordinates, 3, xyz)) {
+			SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid vertex coordinates: " + coordinates));
+			return false;
+		}
+		cuboidVolume->AppendVertex(xyz[0], xyz[1], xyz[2]);
 		return true;
 	} else {
 		SetStatus(false, coordinates);
@@ -81,16 +80,19 @@ bool XMLCuboidVolumeReader::ReadCuboid(xmlTextReaderPtr reader, geo3dml::CuboidV
 			if (geo3dml::IsiEqual(localName, Element_VertexList)) {
 				std::string ids;
 				if (XMLReaderHelper::TextNode(reader, Element_VertexList, ids)) {
-					char* end = nullptr;
-					long v1 = strtol(ids.c_str(), &end, 10);
-					long v2 = strtol(end, &end, 10);
-					long v3 = strtol(end, &end, 10);
-					long v4 = strtol(end, &end, 10);
-					long v5 = strtol(end, &end, 10);
-					long v6 = strtol(end, &end, 10);
-					long v7 = strtol(end, &end, 10);
-					long v8 = strtol(end, nullptr, 10);
-					cuboidVolume->AppendCuboid(v1, v2, v3, v4, v5, v6, v7, v8);
+					std::vector<int> vertices;
+					if (!XMLReaderHelper::ParseIntegerList(ids, 8, vertices)) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid cuboid vertex list: " + ids));
+						break;
+					}
+					int vertexCount = cuboidVolume->GetVertexCount();
+					for (int v : vertices) {
+						if (v < 0 || v >= vertexCount) {
+							SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "cuboid vertex index out of range: " + ids));
+							return false;
+						}
+					}
+					cuboidVolume->AppendCuboid(vertices[0], vertices[1], vertices[2], vertices[3], vertices[4], vertices[5], vertices[6], vertices[7]);
 				} else {
 					SetStatus(false, ids);
 					break;

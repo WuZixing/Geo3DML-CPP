@@ -40,11 +40,21 @@ geo3dml::Geometry* XMLGeometryReader::ReadGeometry(xmlTextReaderPtr reader) {
 			break;
 		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
 			if (geo3dml::IsiEqual(localName, Element_Shape)) {
-				geometry = ReadShape(reader);
-			} else if (geo3dml::IsiEqual(localName, Element_ShapeProperty)) {
 				if (geometry != nullptr) {
-					// Shape object must be available before reading shape property.
-					ReadShapeProperty(reader, geometry);
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "multiple Shape elements in Geometry"));
+					break;
+				}
+				geometry = ReadShape(reader);
+				if (geometry == nullptr && IsOK()) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "empty Shape element"));
+				}
+			} else if (geo3dml::IsiEqual(localName, Element_ShapeProperty)) {
+				if (geometry == nullptr) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "ShapeProperty must appear after Shape"));
+					break;
+				}
+				if (!ReadShapeProperty(reader, geometry)) {
+					break;
 				}
 			}
 		}
@@ -70,6 +80,10 @@ geo3dml::Geometry* XMLGeometryReader::ReadShape(xmlTextReaderPtr reader) {
 		if (nodeType == XML_READER_TYPE_END_ELEMENT && geo3dml::IsiEqual(localName, Element_Shape)) {
 			break;
 		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
+			if (geo != nullptr) {
+				SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "multiple geometry elements in Shape"));
+				break;
+			}
 			if (geo3dml::IsiEqual(localName, XMLTINReader::Element)) {
 				XMLTINReader tinReader(g3dFactory_);
 				geo = tinReader.ReadTIN(reader);
@@ -148,6 +162,11 @@ geo3dml::Geometry* XMLGeometryReader::ReadShape(xmlTextReaderPtr reader) {
 				if (geo == nullptr) {
                     SetStatus(false, mTinReader.Error());
 				}
+			} else {
+				SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, std::string("unknown geometry element: ") + (localName == nullptr ? "" : localName)));
+			}
+			if (!IsOK()) {
+				break;
 			}
 		}
 		status = xmlTextReaderRead(reader);

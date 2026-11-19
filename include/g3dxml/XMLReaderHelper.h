@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 #include <geo3dml/ObjectFactory.h>
 
 /// libxml2 读取器类型的前置声明，避免在公共头中暴露 libxml/xmlreader.h。
@@ -43,5 +44,21 @@ namespace g3dxml {
 		static std::string AttributeIdInHref(xmlTextReaderPtr reader);
 
 		static std::string FormatErrorMessageWithPosition(xmlTextReaderPtr reader, const std::string& message);
+
+		/// @brief 严格解析单个整数。要求整个字符串为一个合法整数，不允许尾随垃圾字符，拒绝溢出。
+		/// @param text 待解析的字符串。
+		/// @param[out] value 解析结果。
+		/// @return 解析成功返回true，否则返回false。
+		static bool ParseInteger(const std::string& text, int& value);
+		/// @brief 严格解析单个浮点数。要求整个字符串为一个合法有限浮点数，不允许尾随垃圾字符，拒绝溢出与非有限值。
+		static bool ParseDouble(const std::string& text, double& value);
+		/// @brief 严格解析以空白分隔的整数列表。
+		/// @param text 待解析的字符串。
+		/// @param expectedCount 期望的整数个数。传入负数表示不限制个数。
+		/// @param[out] values 解析结果。
+		/// @return 解析成功且个数符合期望时返回true，否则返回false。空列表视为失败。
+		static bool ParseIntegerList(const std::string& text, int expectedCount, std::vector<int>& values);
+		/// @brief 严格解析以空白分隔的浮点数列表。规则同ParseIntegerList。
+		static bool ParseDoubleList(const std::string& text, int expectedCount, std::vector<double>& values);
 	};
 }

@@ -52,15 +52,14 @@ geo3dml::TetrahedronVolume* XMLTetrahedronVolumeReader::ReadTetrahedronVolume(xm
 }
 
 bool XMLTetrahedronVolumeReader::ReadVertex(xmlTextReaderPtr reader, geo3dml::TetrahedronVolume* tetraVolume) {
-	// std::string index = XMLReaderHelper::Attribute(reader, "IndexNo");
-	// long idx = strtol(index.c_str(), nullptr, 10);
 	std::string coordinates;
 	if (XMLReaderHelper::TextNode(reader, Element_Vertex, coordinates)) {
-		char* end = nullptr;
-		double x = strtod(coordinates.c_str(), &end);
-		double y = strtod(end, &end);
-		double z = strtod(end, nullptr);
-		tetraVolume->AppendVertex(x, y, z);
+		std::vector<double> xyz;
+		if (!XMLReaderHelper::ParseDoubleList(coordinates, 3, xyz)) {
+			SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid vertex coordinates: " + coordinates));
+			return false;
+		}
+		tetraVolume->AppendVertex(xyz[0], xyz[1], xyz[2]);
 		return true;
 	} else {
 		SetStatus(false, coordinates);
@@ -81,12 +80,19 @@ bool XMLTetrahedronVolumeReader::ReadTetrahedron(xmlTextReaderPtr reader, geo3dm
 			if (geo3dml::IsiEqual(localName, Element_VertexList)) {
 				std::string ids;
 				if (XMLReaderHelper::TextNode(reader, Element_VertexList, ids)) {
-					char* end = nullptr;
-					long v1 = strtol(ids.c_str(), &end, 10);
-					long v2 = strtol(end, &end, 10);
-					long v3 = strtol(end, &end, 10);
-					long v4 = strtol(end, nullptr, 10);
-					tetraVolume->AppendTetrahedron(v1, v2, v3, v4);
+					std::vector<int> vertices;
+					if (!XMLReaderHelper::ParseIntegerList(ids, 4, vertices)) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid tetrahedron vertex list: " + ids));
+						break;
+					}
+					int vertexCount = tetraVolume->GetVertexCount();
+					for (int v : vertices) {
+						if (v < 0 || v >= vertexCount) {
+							SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "tetrahedron vertex index out of range: " + ids));
+							return false;
+						}
+					}
+					tetraVolume->AppendTetrahedron(vertices[0], vertices[1], vertices[2], vertices[3]);
 				} else {
 					SetStatus(false, ids);
 					break;

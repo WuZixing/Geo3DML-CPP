@@ -52,15 +52,14 @@ geo3dml::TIN* XMLTINReader::ReadTIN(xmlTextReaderPtr reader) {
 }
 
 bool XMLTINReader::ReadVertex(xmlTextReaderPtr reader, geo3dml::TIN* tin) {
-	// std::string index = XMLReaderHelper::Attribute(reader, "IndexNo");
-	// long idx = strtol(index.c_str(), NULL, 10);
 	std::string coordinates;
 	if (XMLReaderHelper::TextNode(reader, Element_Vertex, coordinates)) {
-		char* end = NULL;
-		double x = strtod(coordinates.c_str(), &end);
-		double y = strtod(end, &end);
-		double z = strtod(end, NULL);
-		tin->AppendVertex(x, y, z);
+		std::vector<double> xyz;
+		if (!XMLReaderHelper::ParseDoubleList(coordinates, 3, xyz)) {
+			SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid vertex coordinates: " + coordinates));
+			return false;
+		}
+		tin->AppendVertex(xyz[0], xyz[1], xyz[2]);
 		return true;
 	} else {
 		SetStatus(false, coordinates);
@@ -81,11 +80,19 @@ bool XMLTINReader::ReadTriangle(xmlTextReaderPtr reader, geo3dml::TIN* tin) {
 			if (geo3dml::IsiEqual(localName, Element_VertexList)) {
 				std::string ids;
 				if (XMLReaderHelper::TextNode(reader, Element_VertexList, ids)) {
-					char* end = NULL;
-					long v1 = strtol(ids.c_str(), &end, 10);
-					long v2 = strtol(end, &end, 10);
-					long v3 = strtol(end, NULL, 10);
-					tin->AppendTriangle(v1, v2, v3);
+					std::vector<int> vertices;
+					if (!XMLReaderHelper::ParseIntegerList(ids, 3, vertices)) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid triangle vertex list: " + ids));
+						break;
+					}
+					int vertexCount = tin->GetVertexCount();
+					if (vertices[0] < 0 || vertices[0] >= vertexCount
+						|| vertices[1] < 0 || vertices[1] >= vertexCount
+						|| vertices[2] < 0 || vertices[2] >= vertexCount) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "triangle vertex index out of range: " + ids));
+						break;
+					}
+					tin->AppendTriangle(vertices[0], vertices[1], vertices[2]);
 				} else {
 					SetStatus(false, ids);
 					break;

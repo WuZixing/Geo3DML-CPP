@@ -175,6 +175,10 @@ geo3dml::Model* XMLProjectReader::ReadModel(xmlTextReaderPtr reader) {
 		if (nodeType == XML_READER_TYPE_END_ELEMENT && geo3dml::IsiEqual(localName, Element_Model)) {
 			break;
 		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
+			if (model != NULL) {
+				SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "multiple model definitions in Model"));
+				break;
+			}
 			if (geo3dml::IsiEqual(localName, Element_Include)) {
 				// load from XML file.
 				xmlChar* href = xmlTextReaderGetAttribute(reader, (const xmlChar*)"href");
@@ -206,6 +210,10 @@ geo3dml::Model* XMLProjectReader::ReadModel(xmlTextReaderPtr reader) {
 	}
 	if (status != 1) {
 		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "missing end element of " + Element_Model);
+		SetStatus(false, err);
+	}
+	if (IsOK() && model == NULL) {
+		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "empty Model element");
 		SetStatus(false, err);
 	}
 	return model;
@@ -354,6 +362,10 @@ geo3dml::Map* XMLProjectReader::ReadMap(xmlTextReaderPtr reader) {
 		if (nodeType == XML_READER_TYPE_END_ELEMENT && geo3dml::IsiEqual(localName, Element_Map)) {
 			break;
 		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
+			if (map != NULL) {
+				SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "multiple map definitions in Map"));
+				break;
+			}
 			if (geo3dml::IsiEqual(localName, Element_Include)) {
 				// load from XML file.
 				xmlChar* href = xmlTextReaderGetAttribute(reader, (const xmlChar*)"href");
@@ -385,6 +397,10 @@ geo3dml::Map* XMLProjectReader::ReadMap(xmlTextReaderPtr reader) {
 	}
 	if (status != 1) {
 		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "missing end element of " + Element_Map);
+		SetStatus(false, err);
+	}
+	if (IsOK() && map == NULL) {
+		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "empty Map element");
 		SetStatus(false, err);
 	}
 	return map;
