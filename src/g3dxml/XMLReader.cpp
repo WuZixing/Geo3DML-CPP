@@ -88,6 +88,5 @@ geo3dml::Object* XMLReader::LoadXMLFile(const std::string& file) {
 	} else {
 		SetStatus(false, "failed to open file " + file);
 	}
-	xmlCleanupParser();
 	return g3dObject;
 }

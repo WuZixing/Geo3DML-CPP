@@ -6,6 +6,7 @@ using namespace geo3dml;
 Context::Context(ObjectFactory* g3dFactory) {
 	g3dObject_ = NULL;
 	isDone_ = true;
+	isOK_ = true;
 	g3dFactory_ = g3dFactory->Clone();
 }
 

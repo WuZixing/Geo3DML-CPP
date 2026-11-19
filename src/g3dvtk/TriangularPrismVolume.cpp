@@ -72,7 +72,7 @@ void TriangularPrismVolume::SetProperty(geo3dml::ShapeProperty* prop, geo3dml::S
     shapeHelper_.SetProperty(prop, t, GetID(), gridData_.Get());
 }
 
-geo3dml::ShapeProperty* TriangularPrismVolume::TriangularPrismVolume::GetProperty(geo3dml::ShapeProperty::SamplingTarget t) const {
+geo3dml::ShapeProperty* TriangularPrismVolume::GetProperty(geo3dml::ShapeProperty::SamplingTarget t) const {
     return shapeHelper_.GetProperty(t, GetID(), gridData_.Get());
 }
 

@@ -52,8 +52,10 @@ std::string XMLReaderHelper::DectectFileEncoding(const std::string& filePath) {
 #endif
 	if (f.is_open()) {
 		std::string firstLine;
-		while (firstLine.empty()) {
-			std::getline(f, firstLine);
+		while (std::getline(f, firstLine)) {
+			if (!firstLine.empty()) {
+				break;
+			}
 		}
 		f.close();
 		size_t pos = firstLine.find("encoding=");

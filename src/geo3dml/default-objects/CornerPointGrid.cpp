@@ -74,7 +74,7 @@ void CornerPointGrid::SetCellValidation(int i, int j, int k, bool beValid) {
 }
 
 void CornerPointGrid::GetPillarAt(int i, int j, double headPos[3], double tailPos[3]) const {
-    int pillarIndex = j * (dimI_ + 1) * i;
+    int pillarIndex = j * (dimI_ + 1) + i;
     const Pillar& pillar = pillars_.at(pillarIndex);
     PointToDoubleArray(pillar.head, headPos);
     PointToDoubleArray(pillar.tail, tailPos);

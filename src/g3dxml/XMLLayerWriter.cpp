@@ -220,11 +220,11 @@ void XMLLayerWriter::WriteMaterial(const geo3dml::PBRMaterial& m, std::ostream& 
 			output << "<BaseColor>" << baseColor.R() << " " << baseColor.G() << " " << baseColor.B() << " " << baseColor.A() << "</BaseColor>" << std::endl;
 		}
 		const geo3dml::Texture& normalTexture = m.GetNormalTexture();
-		if (!normalTexture.IsValid()) {
+		if (normalTexture.IsValid()) {
 			WriteTexture("NormalTexture", normalTexture, output, v);
 		}
 		const geo3dml::Texture& oclussionTexture = m.GetOcclusionTexture();
-		if (!oclussionTexture.IsValid()) {
+		if (oclussionTexture.IsValid()) {
 			WriteTexture("OcclusionTexture", oclussionTexture, output, v);
 		}
 		const geo3dml::Color& emissiveColor = m.GetEmissiveColor();

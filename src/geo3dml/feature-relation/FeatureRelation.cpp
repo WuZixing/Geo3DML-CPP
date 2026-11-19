@@ -4,17 +4,17 @@
 using namespace geo3dml;
 
 FeatureRelation::RelationType FeatureRelation::NameToFeatureRelationType(const std::string& name) {
-    if (name.compare("GeologicalHistory")) {
+    if (name == "GeologicalHistory") {
         return RelationType::GEOLOGICAL_HISTORY;
-    } else if (name.compare("ContactRelation")) {
+    } else if (name == "ContactRelation") {
         return RelationType::CONTACT;
-    } else if (name.compare("IntrusiveRelation")) {
+    } else if (name == "IntrusiveRelation") {
         return RelationType::INTRUSIVE;
-    } else if (name.compare("GeologicalStructure")) {
+    } else if (name == "GeologicalStructure") {
         return RelationType::GEOLOGICAL_STRUCTURE;
-    } else if (name.compare("AggregationRelation")) {
+    } else if (name == "AggregationRelation") {
         return RelationType::AGGREGATION;
-    } else if (name.compare("BoundaryRelation")) {
+    } else if (name == "BoundaryRelation") {
         return RelationType::BOUNDARY;
     } else {
         return RelationType::GENERAL;
