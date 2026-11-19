@@ -1,5 +1,6 @@
 // UTF-8编码
 #include <g3dxml/MultiTIN.h>
+#include <libxml/xmlreader.h>
 #include <g3dxml/XMLTINReader.h>
 #include <geo3dml/Utils.h>
 

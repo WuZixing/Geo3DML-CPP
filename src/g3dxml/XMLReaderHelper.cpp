@@ -1,4 +1,5 @@
 #include <g3dxml/XMLReaderHelper.h>
+#include <libxml/xmlreader.h>
 #include <fstream>
 #include <sstream>
 #include <cmath>

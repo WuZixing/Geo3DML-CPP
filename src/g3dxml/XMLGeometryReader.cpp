@@ -1,4 +1,5 @@
 #include <g3dxml/XMLGeometryReader.h>
+#include <libxml/xmlreader.h>
 #include <g3dxml/XMLTINReader.h>
 #include <g3dxml/MultiTIN.h>
 #include <g3dxml/XMLCornerPointGridReader.h>

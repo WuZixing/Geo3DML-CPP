@@ -1,4 +1,5 @@
 #include <g3dxml/XMLTINReader.h>
+#include <libxml/xmlreader.h>
 #include <geo3dml/Utils.h>
 
 using namespace g3dxml;

@@ -1,8 +1,13 @@
 // UTF-8编码
 #pragma once
 
-#include <libxml/xmlreader.h>
+#include <string>
 #include <geo3dml/ObjectFactory.h>
+
+/// libxml2 读取器类型的前置声明，避免在公共头中暴露 libxml/xmlreader.h。
+/// 实现文件需自行包含 libxml/xmlreader.h 以获得完整定义。
+typedef struct _xmlTextReader xmlTextReader;
+typedef xmlTextReader* xmlTextReaderPtr;
 
 namespace g3dxml {
 

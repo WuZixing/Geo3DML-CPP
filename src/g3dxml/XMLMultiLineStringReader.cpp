@@ -1,5 +1,6 @@
 // UTF-8编码
 #include <g3dxml/XMLMultiLineStringReader.h>
+#include <libxml/xmlreader.h>
 #include <g3dxml/XMLLineStringReader.h>
 #include <geo3dml/Utils.h>
 

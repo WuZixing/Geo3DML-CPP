@@ -1,4 +1,5 @@
 #include <g3dxml/XMLStyleReader.h>
+#include <libxml/xmlreader.h>
 #include <g3dxml/XMLFeatureTypeStyleReader.h>
 #include <geo3dml/Utils.h>
 

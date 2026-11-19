@@ -1,4 +1,5 @@
 #include <g3dxml/XMLCornerPointGridReader.h>
+#include <libxml/xmlreader.h>
 #include <geo3dml/Utils.h>
 #include <cmath>
 

@@ -1,4 +1,5 @@
 #include <g3dxml/XMLMultiPointReader.h>
+#include <libxml/xmlreader.h>
 #include <geo3dml/Utils.h>
 
 using namespace g3dxml;

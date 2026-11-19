@@ -1,4 +1,5 @@
 #include <g3dxml/XMLLineSymbolizerReader.h>
+#include <libxml/xmlreader.h>
 #include <g3dxml/XMLMaterialReader.h>
 #include <geo3dml/Utils.h>
 

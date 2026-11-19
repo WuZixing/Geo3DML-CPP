@@ -1,4 +1,5 @@
 #include <g3dxml/XMLStyleRuleReader.h>
+#include <libxml/xmlreader.h>
 #include <geo3dml/StyleRuleEqualTo.h>
 #include <g3dxml/XMLPointSymbolizerReader.h>
 #include <g3dxml/XMLLineSymbolizerReader.h>

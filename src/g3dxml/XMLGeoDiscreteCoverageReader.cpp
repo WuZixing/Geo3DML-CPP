@@ -1,5 +1,6 @@
 // UTF-8编码
 #include <g3dxml/XMLGeoDiscreteCoverageReader.h>
+#include <libxml/xmlreader.h>
 #include <g3dxml/XMLFieldReader.h>
 #include <geo3dml/Utils.h>
 

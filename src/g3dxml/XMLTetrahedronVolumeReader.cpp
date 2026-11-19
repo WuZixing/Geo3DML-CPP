@@ -1,5 +1,6 @@
 // UTF-8编码
 #include <g3dxml/XMLTetrahedronVolumeReader.h>
+#include <libxml/xmlreader.h>
 #include <geo3dml/Utils.h>
 
 using namespace g3dxml;
