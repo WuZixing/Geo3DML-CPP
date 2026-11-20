@@ -2,6 +2,7 @@
 !.gitignore
 !.gitmodules
 !bin/
+!data/
 !doc/
 !include/
 !lib/
