@@ -57,19 +57,6 @@ gtest_discover_tests(Geo3DMLUnitTest PROPERTIES TIMEOUT 60)
 if(USE_G3DVTK_LIBRARIES)
   find_package(VTK CONFIG REQUIRED)
 
-  add_executable(libGeo3DMLTest main.cpp)
-  target_include_directories(libGeo3DMLTest PRIVATE
-    ${GEO3DML_INCLUDE_DIRS}
-    ${G3DXML_INCLUDE_DIRS}
-    ${G3DVTK_INCLUDE_DIRS}
-  )
-  target_link_libraries(libGeo3DMLTest PRIVATE
-    ${VTK_LIBRARIES}
-    ${GEO3DML_LIBRARIES}
-    ${G3DXML_LIBRARIES}
-    ${G3DVTK_LIBRARIES}
-  )
-
   add_executable(Geo3DVTKUnitTest
     unit/g3dvtk/test_g3dvtk_geometry.cpp
     unit/g3dvtk/test_g3dvtk_color.cpp
