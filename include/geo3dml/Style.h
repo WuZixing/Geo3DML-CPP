@@ -24,7 +24,7 @@ namespace geo3dml {
 
 		void AddRule(StyleRule* rule);
 		int GetRuleCount() const;
-		StyleRule* GetRuleAt(int i);
+		StyleRule* GetRuleAt(int i) const;
 		StyleRule* MatchWithFeature(Feature* f) const;
 
 	protected:

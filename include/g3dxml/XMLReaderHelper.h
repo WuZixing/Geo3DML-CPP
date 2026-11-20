@@ -15,6 +15,8 @@ namespace g3dxml {
 	class XMLReaderHelper {
 	public:
 		/// Detect file's encoding.
+		static std::string DetectFileEncoding(const std::string& filePath);
+		/// @deprecated 拼写错误，请使用DetectFileEncoding。
 		static std::string DectectFileEncoding(const std::string& filePath);
 		static bool IsUTF8(const std::string& encodingName);
 		static std::string FormatErrorMessageAboutEncoding(const std::string& encodingName, const std::string& filePath);

@@ -60,6 +60,9 @@ void RectifiedGrid::GetCellRange(int& lowI, int& lowJ, int& lowK, int& highI, in
 }
 
 Matrix4x4 RectifiedGrid::ComputeTransformMatrix() const {
+    if (transformCached_) {
+        return transformCache_;
+    }
     // 计算方法说明：Beginner's guide to mapping simplexes affinely (https://www.researchgate.net/publication/332410209_Beginner%27s_guide_to_mapping_simplexes_affinely).
     // 坐标变换的对应关系：p0 => pp0, p1 => pp1, p2 => pp2, p3 => pp3
     geo3dml::Point3D p0(-lowI_, -lowJ_, -lowK_);
@@ -90,7 +93,9 @@ Matrix4x4 RectifiedGrid::ComputeTransformMatrix() const {
     mDenominator.Element(4, 4, 1);
     double detDenominator = mDenominator.Determinant();
     if (IsZero(detDenominator)) {
-        return Matrix4x4();
+        transformCache_ = Matrix4x4();
+        transformCached_ = true;
+        return transformCache_;
     }
 
     Matrix3x3 m00, m01, m02, m03;
@@ -294,7 +299,9 @@ Matrix4x4 RectifiedGrid::ComputeTransformMatrix() const {
     t.Element(3, 4, -col4.Z() / detDenominator);
     t.Element(4, 4, 1);
 
-    return t;
+    transformCache_ = t;
+    transformCached_ = true;
+    return transformCache_;
 }
 
 Box3D RectifiedGrid::GetMinimumBoundingRectangle() const {

@@ -1,15 +1,15 @@
-/*
-!.gitignore
-!.gitmodules
-!bin/
-!data/
-!doc/
-!include/
-!lib/
-!src/
-!LICENSE
-!README.md
-!Doxyfile
-!CMakeLists.txt
-!AGENTS.md
-!vcpkg.json
+# Build artifacts
+bin/
+lib/
+build/
+build-*/
+out/
+vcpkg_installed/
+CMakeUserPresets.json
+CMakeSettings.json
+.vs/
+.vscode/
+*.user
+
+# Generated documentation (publish via CI instead of committing)
+doc/html/

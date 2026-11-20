@@ -2,8 +2,9 @@
 
 using namespace g3dvtk;
 
-const int NumberOfPlasmaColors_ = 1024;
-unsigned char PlasmaColors_[NumberOfPlasmaColors_][3] = {
+namespace {
+	const int NumberOfPlasmaColors_ = 1024;
+	const unsigned char PlasmaColors_[NumberOfPlasmaColors_][3] = {
 	47, 0, 135,
 	48, 0, 135,
 	48, 0, 136,
@@ -1028,41 +1029,12 @@ unsigned char PlasmaColors_[NumberOfPlasmaColors_][3] = {
 	228, 250, 23,
 	228, 250, 22,
 	228, 250, 21
-};
+	};
+}
 
-ColorMapPlasma::ColorMapPlasma() {
-
+ColorMapPlasma::ColorMapPlasma()
+	: TableColorMap("Plasma", &PlasmaColors_[0][0], NumberOfPlasmaColors_) {
 }
 
 ColorMapPlasma::~ColorMapPlasma() {
-
-}
-
-std::string ColorMapPlasma::Name() const {
-	return "Plasma";
-}
-
-int ColorMapPlasma::Size() const {
-	return NumberOfPlasmaColors_;
-}
-
-void ColorMapPlasma::ColorAt(int i, unsigned char& r, unsigned char& g, unsigned char& b) const {
-	int index = i;
-	if (index < 0) {
-		index = 0;
-	}
-	if (index >= NumberOfPlasmaColors_) {
-		index = NumberOfPlasmaColors_ - 1;
-	}
-	r = PlasmaColors_[index][0];
-	g = PlasmaColors_[index][1];
-	b = PlasmaColors_[index][2];
-}
-
-void ColorMapPlasma::ColorAt(int i, double& r, double& g, double& b) const {
-	unsigned char bR = 0, bG = 0, bB = 0;
-	ColorAt(i, bR, bG, bB);
-	r = bR / 255.0f;
-	g = bG / 255.0f;
-	b = bB / 255.0f;
 }

@@ -6,10 +6,6 @@ namespace geo3dml {
     class Vector3D {
     public:
         Vector3D(double x = 0, double y = 0, double z = 0);
-        Vector3D(const Vector3D& v);
-        ~Vector3D();
-
-        Vector3D& operator=(const Vector3D& v);
 
         double X() const;
         double Y() const;

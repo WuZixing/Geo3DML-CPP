@@ -65,7 +65,7 @@ Light& Light::SetPosition(double x, double y, double z) {
 	return *this;
 }
 
-void Light::GetPosition(double& x, double& y, double& z) {
+void Light::GetPosition(double& x, double& y, double& z) const {
 	x = position_[0];
 	y = position_[1];
 	z = position_[2];
@@ -78,7 +78,7 @@ Light& Light::SetFocalPosition(double x, double y, double z) {
 	return *this;
 }
 
-void Light::GetFocalPosition(double& x, double& y, double& z) {
+void Light::GetFocalPosition(double& x, double& y, double& z) const {
 	x = focalPosition_[0];
 	y = focalPosition_[1];
 	z = focalPosition_[2];

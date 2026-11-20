@@ -29,6 +29,10 @@ namespace geo3dml {
 		/// @return The returned Symbolizer object should be deallocated by the caller.
 		virtual Symbolizer* MakeSymbozier() const = 0;
 
+		/// @brief MakeSymbolizer的正确拼写形式。内部转发到MakeSymbozier，子类继续覆盖MakeSymbozier即可。
+		/// @return 返回的Symbolizer对象由调用者负责释放。
+		Symbolizer* MakeSymbolizer() const { return MakeSymbozier(); }
+
 		/// Compute the minimum bounding rectangle of the feature class.
 		/// @return In case of an empty feature class, it will return an invalid Box3D.
 		Box3D GetMinimumBoundingRectangle() const;

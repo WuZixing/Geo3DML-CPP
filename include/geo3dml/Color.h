@@ -7,6 +7,8 @@ namespace geo3dml {
 		Color();
 		Color(double r, double g, double b, double a = 1.0);
 		Color(unsigned char r, unsigned char g, unsigned char b, unsigned char a = 255);
+		/// @brief 以整数分量构造颜色。分量按[0,255]解释，越界值被钳制。
+		Color(int r, int g, int b, int a = 255);
 		virtual ~Color();
 
 		Color& SetR(double r);

@@ -13,7 +13,7 @@ void Map::SetName(const std::string& name) {
 	name_ = name;
 }
 
-std::string Map::GetName() const {
+const std::string& Map::GetName() const {
 	return name_;
 }
 
@@ -21,7 +21,7 @@ void Map::SetDescription(const std::string& s) {
 	description_ = s;
 }
 
-std::string Map::GetDescription() const {
+const std::string& Map::GetDescription() const {
 	return description_;
 }
 
@@ -29,7 +29,7 @@ void Map::SetParentProject(const std::string& id) {
 	parentProjectId_ = id;
 }
 
-std::string Map::GetParentProject() const {
+const std::string& Map::GetParentProject() const {
 	return parentProjectId_;
 }
 

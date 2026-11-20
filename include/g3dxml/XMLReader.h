@@ -5,7 +5,7 @@
 #include <g3dxml/XMLIO.h>
 
 namespace g3dxml {
-	/// @brief 从XML为你教案读取Geo3DML数据的工具类。
+	/// @brief 从XML文件读取Geo3DML数据的工具类。
 	class XMLReader : public XMLIO {
 	public:
 		/// 构造函数。

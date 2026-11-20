@@ -20,6 +20,7 @@ add_executable(Geo3DMLUnitTest
   unit/geo3dml/test_ownership.cpp
   unit/geo3dml/test_default_bounds.cpp
   unit/geo3dml/test_numeric_fixes.cpp
+  unit/geo3dml/test_cleanup.cpp
   unit/g3dxml/test_encoding.cpp
   unit/g3dxml/test_xml_reader.cpp
   unit/g3dxml/test_layer_writer.cpp
@@ -62,6 +63,7 @@ if(USE_G3DVTK_LIBRARIES)
     unit/g3dvtk/test_g3dvtk_geometry.cpp
     unit/g3dvtk/test_g3dvtk_color.cpp
     unit/g3dvtk/test_g3dvtk_shape_property.cpp
+    unit/g3dvtk/test_g3dvtk_cleanup.cpp
   )
   target_link_libraries(Geo3DVTKUnitTest PRIVATE
     libGeo3DML

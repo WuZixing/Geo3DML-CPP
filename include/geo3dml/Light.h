@@ -38,9 +38,9 @@ namespace geo3dml {
 		Type GetType() const;
 
 		Light& SetPosition(double x, double y, double z);
-		void GetPosition(double& x, double& y, double& z);
+		void GetPosition(double& x, double& y, double& z) const;
 		Light& SetFocalPosition(double x, double y, double z);
-		void GetFocalPosition(double& x, double& y, double& z);
+		void GetFocalPosition(double& x, double& y, double& z) const;
 
 		Light& SetIntensity(double i);
 		double GetIntensity() const;

@@ -52,7 +52,7 @@ void StyleRuleEqualTo::SetFieldName(const std::string& fieldName) {
 	fieldName_ = fieldName;
 }
 
-std::string StyleRuleEqualTo::GetFieldName() const {
+const std::string& StyleRuleEqualTo::GetFieldName() const {
 	return fieldName_;
 }
 
@@ -60,7 +60,7 @@ void StyleRuleEqualTo::SetValueLiteral(const std::string& valueLiteral) {
 	valueLiteral_ = valueLiteral;
 }
 
-std::string StyleRuleEqualTo::GetValueLiteral() const {
+const std::string& StyleRuleEqualTo::GetValueLiteral() const {
 	return valueLiteral_;
 }
 

@@ -72,7 +72,7 @@ ShapeProperty& ShapeProperty::Target(const std::string& shapeId, SamplingTarget 
 	return *this;
 }
 
-std::string ShapeProperty::TargetShape() const {
+const std::string& ShapeProperty::TargetShape() const {
 	return targetShapeId_;
 }
 
@@ -85,7 +85,7 @@ ShapeProperty& ShapeProperty::Name(const std::string& name) {
 	return *this;
 }
 
-std::string ShapeProperty::Name() const {
+const std::string& ShapeProperty::Name() const {
 	return name_;
 }
 

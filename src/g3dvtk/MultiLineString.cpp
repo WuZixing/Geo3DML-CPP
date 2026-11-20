@@ -20,6 +20,9 @@ MultiLineString::~MultiLineString() {
 
 
 int MultiLineString::AddLineString(const geo3dml::LineString* line) {
+	if (line == nullptr || line->GetVertexCount() < 2) {
+		return -1;
+	}
 	vtkSmartPointer<vtkIdList> ptList = vtkSmartPointer<vtkIdList>::New();
 	double x = 0, y = 0, z = 0;
 	for (int n = 0; n < line->GetVertexCount(); ++n) {

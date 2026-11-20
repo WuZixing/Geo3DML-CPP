@@ -42,7 +42,7 @@ int Style::GetRuleCount() const {
 	return (int)rules_.size();
 }
 
-StyleRule* Style::GetRuleAt(int i) {
+StyleRule* Style::GetRuleAt(int i) const {
 	if (i < 0 || i >= static_cast<int>(rules_.size())) {
 		return nullptr;
 	}

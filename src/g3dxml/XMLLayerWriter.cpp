@@ -31,7 +31,7 @@ bool XMLLayerWriter::Write(geo3dml::Layer* layer, std::ostream& output, SchemaVe
 		for (int m = 0; m < actorNumber; ++m) {
 			geo3dml::Actor* actor = layer->GetActorAt(m);
 			geo3dml::StyleRuleEqualTo* eqRule = new geo3dml::StyleRuleEqualTo(fieldDef.Name(), actor->GetBindingFeature()->GetID());
-			geo3dml::Symbolizer* sym = actor->MakeSymbozier();
+			geo3dml::Symbolizer* sym = actor->MakeSymbolizer();
 			if (sym != nullptr) {
 				eqRule->SetSymbolizer(sym);
 				synthesizedStyle->AddRule(eqRule);
@@ -142,7 +142,6 @@ void XMLLayerWriter::WriteLineSymbolizer(geo3dml::LineSymbolizer* lineSym, std::
 
 void XMLLayerWriter::WriteSurfaceSymbolizer(geo3dml::SurfaceSymbolizer* surfaceSym, std::ostream& output, SchemaVersion v) {
 	output << "<GeoSurfaceSymbolizer>" << std::endl;
-	const geo3dml::PBRMaterial& frontMaterial = surfaceSym->GetFrontMaterial();
 	output << "<Front>" << std::endl;
 	WriteMaterial(surfaceSym->GetFrontMaterial(), output, v);
 	output << "</Front>" << std::endl;

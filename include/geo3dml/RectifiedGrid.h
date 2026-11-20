@@ -71,5 +71,7 @@ namespace geo3dml {
         Point3D origin_;
         Vector3D axisI_, axisJ_, axisK_;
         int lowI_, lowJ_, lowK_, highI_, highJ_, highK_;
+        mutable Matrix4x4 transformCache_;
+        mutable bool transformCached_ = false;
     };
 }

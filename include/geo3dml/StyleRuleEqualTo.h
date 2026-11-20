@@ -15,9 +15,9 @@ namespace geo3dml {
 		virtual ~StyleRuleEqualTo();
 
 		void SetFieldName(const std::string& fieldName);
-		std::string GetFieldName() const;
+		const std::string& GetFieldName() const;
 		void SetValueLiteral(const std::string& valueLiteral);
-		std::string GetValueLiteral() const;
+		const std::string& GetValueLiteral() const;
 
 		virtual bool DoesFeatureMatch(Feature* feature) const;
 

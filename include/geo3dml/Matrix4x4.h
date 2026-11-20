@@ -6,13 +6,12 @@ namespace geo3dml {
     class Matrix4x4 {
     public:
         Matrix4x4();
-        Matrix4x4(const Matrix4x4& m);
-        ~Matrix4x4();
-
-        Matrix4x4& operator=(const Matrix4x4& m);
 
         /// @brief 将矩阵置为单位矩阵。
         /// @return 返回被修改后的矩阵。
+        Matrix4x4& Identity();
+
+        /// @deprecated 拼写错误，请使用Identity。
         Matrix4x4& Identify();
 
         /// @brief 设置矩阵元素的值。

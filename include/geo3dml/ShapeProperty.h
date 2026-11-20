@@ -48,11 +48,11 @@ namespace geo3dml {
 		virtual ~ShapeProperty();
 
 		ShapeProperty& Target(const std::string& shapeId, SamplingTarget t);
-		std::string TargetShape() const;
+		const std::string& TargetShape() const;
 		SamplingTarget TargetComponent() const;
 
 		ShapeProperty& Name(const std::string& name);
-		std::string Name() const;
+		const std::string& Name() const;
 
 		ShapeProperty& VersionInfo(const Version& v);
 		const Version& VersionInfo() const;

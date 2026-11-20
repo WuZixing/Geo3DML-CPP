@@ -6,13 +6,12 @@ namespace geo3dml {
     class Matrix3x3 {
     public:
         Matrix3x3();
-        Matrix3x3(const Matrix3x3& m);
-        ~Matrix3x3();
-
-        Matrix3x3& operator=(const Matrix3x3& m);
 
         /// @brief 将矩阵置为单位矩阵。
         /// @return 返回被修改后的矩阵。
+        Matrix3x3& Identity();
+
+        /// @deprecated 拼写错误，请使用Identity。
         Matrix3x3& Identify();
 
         /// @brief 设置矩阵元素的值。

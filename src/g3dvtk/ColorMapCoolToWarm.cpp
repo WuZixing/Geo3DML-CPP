@@ -2,8 +2,9 @@
 
 using namespace g3dvtk;
 
-const int NumberOfCoolToWarmColors = 1024;
-unsigned char CoolToWarmColors_[NumberOfCoolToWarmColors][3] = {
+namespace {
+	const int NumberOfCoolToWarmColors = 1024;
+	const unsigned char CoolToWarmColors_[NumberOfCoolToWarmColors][3] = {
 	85, 72, 193,
 	86, 73, 193,
 	86, 73, 194,
@@ -1029,40 +1030,11 @@ unsigned char CoolToWarmColors_[NumberOfCoolToWarmColors][3] = {
 	178, 3, 40,
 	177, 1, 39
 };
+}
 
-ColorMapCoolToWarm::ColorMapCoolToWarm() {
-
+ColorMapCoolToWarm::ColorMapCoolToWarm()
+	: TableColorMap("Cool To Warm", &CoolToWarmColors_[0][0], NumberOfCoolToWarmColors) {
 }
 
 ColorMapCoolToWarm::~ColorMapCoolToWarm() {
-
-}
-
-std::string ColorMapCoolToWarm::Name() const {
-	return "Cool To Warm";
-}
-
-int ColorMapCoolToWarm::Size() const {
-	return NumberOfCoolToWarmColors;
-}
-
-void ColorMapCoolToWarm::ColorAt(int i, unsigned char& r, unsigned char& g, unsigned char& b) const {
-	int index = i;
-	if (index < 0) {
-		index = 0;
-	}
-	if (index >= NumberOfCoolToWarmColors) {
-		index = NumberOfCoolToWarmColors - 1;
-	}
-	r = CoolToWarmColors_[index][0];
-	g = CoolToWarmColors_[index][1];
-	b = CoolToWarmColors_[index][2];
-}
-
-void ColorMapCoolToWarm::ColorAt(int i, double& r, double& g, double& b) const {
-	unsigned char bR = 0, bG = 0, bB = 0;
-	ColorAt(i, bR, bG, bB);
-	r = bR / 255.0f;
-	g = bG / 255.0f;
-	b = bB / 255.0f;
 }

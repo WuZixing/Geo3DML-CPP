@@ -29,7 +29,7 @@ geo3dml::Object* XMLReader::LoadXMLFile(const std::string& file) {
 		SetStatus(false, "ObjectFactory is NULL");
 		return nullptr;
 	}
-	std::string fileEncoding = XMLReaderHelper::DectectFileEncoding(file);
+	std::string fileEncoding = XMLReaderHelper::DetectFileEncoding(file);
 	if (!XMLReaderHelper::IsUTF8(fileEncoding)) {
 		SetStatus(false, XMLReaderHelper::FormatErrorMessageAboutEncoding(fileEncoding, file));
 		return nullptr;

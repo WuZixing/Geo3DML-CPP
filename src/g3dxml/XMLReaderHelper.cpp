@@ -13,7 +13,7 @@
 
 using namespace g3dxml;
 
-std::string XMLReaderHelper::DectectFileEncoding(const std::string& filePath) {
+std::string XMLReaderHelper::DetectFileEncoding(const std::string& filePath) {
 #if defined(_WIN32)
 	std::ifstream f;
 	wchar_t* wPath = Win32UTF8ToWChar(filePath.c_str());
@@ -68,6 +68,10 @@ std::string XMLReaderHelper::DectectFileEncoding(const std::string& filePath) {
 	} else {
 		return "";
 	}
+}
+
+std::string XMLReaderHelper::DectectFileEncoding(const std::string& filePath) {
+	return DetectFileEncoding(filePath);
 }
 
 bool XMLReaderHelper::IsUTF8(const std::string& encodingName) {

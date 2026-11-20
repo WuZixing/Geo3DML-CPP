@@ -2,8 +2,9 @@
 
 using namespace g3dvtk;
 
-const int NumberOfViridisColors_ = 1024;
-unsigned char ViridisColors_[NumberOfViridisColors_][3] = {
+namespace {
+	const int NumberOfViridisColors_ = 1024;
+	const unsigned char ViridisColors_[NumberOfViridisColors_][3] = {
 	72, 0, 84,
 	72, 0, 85,
 	72, 0, 85,
@@ -1028,41 +1029,12 @@ unsigned char ViridisColors_[NumberOfViridisColors_][3] = {
 	242, 233, 27,
 	242, 233, 28,
 	243, 233, 28
-};
+	};
+}
 
-ColorMapViridis::ColorMapViridis() {
-
+ColorMapViridis::ColorMapViridis()
+	: TableColorMap("Viridis", &ViridisColors_[0][0], NumberOfViridisColors_) {
 }
 
 ColorMapViridis::~ColorMapViridis() {
-
-}
-
-std::string ColorMapViridis::Name() const {
-	return "Viridis";
-}
-
-int ColorMapViridis::Size() const {
-	return NumberOfViridisColors_;
-}
-
-void ColorMapViridis::ColorAt(int i, unsigned char& r, unsigned char& g, unsigned char& b) const {
-	int index = i;
-	if (index < 0) {
-		index = 0;
-	}
-	if (index >= NumberOfViridisColors_) {
-		index = NumberOfViridisColors_ - 1;
-	}
-	r = ViridisColors_[index][0];
-	g = ViridisColors_[index][1];
-	b = ViridisColors_[index][2];
-}
-
-void ColorMapViridis::ColorAt(int i, double& r, double& g, double& b) const {
-	unsigned char bR = 0, bG = 0, bB = 0;
-	ColorAt(i, bR, bG, bB);
-	r = bR / 255.0f;
-	g = bG / 255.0f;
-	b = bB / 255.0f;
 }

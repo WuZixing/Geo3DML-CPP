@@ -7,36 +7,20 @@ using namespace geo3dml;
 
 
 Matrix4x4::Matrix4x4() {
-    Identify();
+    Identity();
 }
 
-Matrix4x4::Matrix4x4(const Matrix4x4& m) {
-    for (int i = 0; i < 16; ++i) {
-        matrix_[i] = m.matrix_[i];
-    }
-}
-
-Matrix4x4::~Matrix4x4() {
-
-}
-
-Matrix4x4& Matrix4x4::operator=(const Matrix4x4& m) {
-    if (this == &m) {
-        return *this;
-    }
-    for (int i = 0; i < 16; ++i) {
-        matrix_[i] = m.matrix_[i];
-    }
-    return *this;
-}
-
-Matrix4x4& Matrix4x4::Identify() {
+Matrix4x4& Matrix4x4::Identity() {
     std::memset(matrix_, 0, sizeof(double) * 16);
     matrix_[0] = 1;
     matrix_[5] = 1;
     matrix_[10] = 1;
     matrix_[15] = 1;
     return *this;
+}
+
+Matrix4x4& Matrix4x4::Identify() {
+    return Identity();
 }
 
 Matrix4x4& Matrix4x4::Element(int row, int col, double v) {

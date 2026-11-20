@@ -8,7 +8,7 @@
 
 namespace geo3dml {
 
-	/// A Geometry object is thread safe.
+	/// A Geometry object is not thread safe. Concurrent read-only access is safe.
 	class Geometry : public Object {
 	public:
 		Geometry();

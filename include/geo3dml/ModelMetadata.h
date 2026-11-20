@@ -16,7 +16,7 @@ namespace geo3dml {
 		/// @param isDateTime 输出值为true时表示返回的时间字符串为日期和时间的组合，否则表示返回的字符串为日期。
 		/// @return 返回模型构建时间。
 		const std::string& GetDateStamp(bool& isDateTime) const;
-		void SetDateStamp(const std::string& s, bool isDateIime = false);
+		void SetDateStamp(const std::string& s, bool isDateTime = false);
 		///@}
 
 		/// @brief 模型的版本。

@@ -9,26 +9,6 @@ Vector3D::Vector3D(double x, double y, double z) : x_(x), y_(y), z_(z) {
     
 }
 
-Vector3D::Vector3D(const Vector3D& v) {
-    x_ = v.X();
-    y_ = v.Y();
-    z_ = v.Z();
-}
-
-Vector3D::~Vector3D() {
-
-}
-
-Vector3D& Vector3D::operator=(const Vector3D& v) {
-    if (this == &v) {
-        return *this;
-    }
-    x_ = v.X();
-    y_ = v.Y();
-    z_ = v.Z();
-    return *this;
-}
-
 double Vector3D::X() const {
     return x_;
 }

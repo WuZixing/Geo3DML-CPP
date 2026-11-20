@@ -8,7 +8,7 @@ namespace geo3dml {
 	class CornerPointGrid : public Volume {
 	public:
 		CornerPointGrid();
-		/// 构造函数。本方法相当于调用缺省的构造函数后再调用Init方法构造角点网格。
+		/// 构造函数。仅构造未初始化的对象，需随后调用Init方法构造角点网格。
 		/// @param dimI I轴（或X轴）方向划分的网格的数目。
 		/// @param dimJ J轴（或Y轴）方向划分的网格的数目。
 		/// @param dimK K轴（或Z轴）方向划分的网格的数目。

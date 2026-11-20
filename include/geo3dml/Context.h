@@ -15,7 +15,7 @@ namespace geo3dml {
 	class Context {
 	public:
 		/// Constructor.
-		/// @param g3dFactory the factory of Geo3DML objects. The factory object should be deallocated by the caller.
+		/// @param g3dFactory the factory of Geo3DML objects. The factory is cloned; the clone is owned and deallocated by this Context. The passed-in factory remains owned by the caller.
 		Context(ObjectFactory* g3dFactory);
 		virtual ~Context();
 

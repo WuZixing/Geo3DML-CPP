@@ -71,7 +71,7 @@ namespace geo3dml {
         /// @brief 查询目标地质要素的ID。
         /// @param i 目标地质要素的索引号（从0开始计数）。
         /// @return 目标地质要素的ID。
-        const std::string& GetTargetFeatureId(int i);
+        const std::string& GetTargetFeatureId(int i) const;
 
         /// @brief 设置目标地质要素在关系中的角色。
         /// @param role 目标地质要素在关系中的角色。

@@ -89,7 +89,7 @@ int FeatureRelation::GetTargetFeatureCount() const {
     return targetFeatureIds_.size();
 }
 
-const std::string& FeatureRelation::GetTargetFeatureId(int i) {
+const std::string& FeatureRelation::GetTargetFeatureId(int i) const {
     return targetFeatureIds_.at(i);
 }
 

@@ -18,7 +18,7 @@ namespace geo3dml {
 
 		//@{
 		FeatureClass& SetName(const std::string& name);
-		std::string GetName() const;
+		const std::string& GetName() const;
 		//@}
 
 		//@{
@@ -39,7 +39,7 @@ namespace geo3dml {
 
 		//@{
 		FeatureClass& SetParentModel(const std::string& id);
-		std::string GetParentModel() const;
+		const std::string& GetParentModel() const;
 		//@}
 
 		/// Compute the minimum bounding rectangle of the feature class.

@@ -42,7 +42,7 @@ bool XMLMaterialReader::ReadMaterial(xmlTextReaderPtr reader, const std::string&
 				double r = strtod(diffuseColor.c_str(), &end);
 				double g = strtod(end, &end);
 				double b = strtod(end, nullptr);
-				toMaterial.SetBaseColor(geo3dml::Color(r, g, b, 1));
+				toMaterial.SetBaseColor(geo3dml::Color(r, g, b, 1.0));
 			} else if (geo3dml::IsiEqual(localName, Element_Transparency)) {
 				std::string v;
 				if (!XMLReaderHelper::TextNode(reader, Element_Transparency, v)) {
@@ -73,7 +73,7 @@ bool XMLMaterialReader::ReadMaterial(xmlTextReaderPtr reader, const std::string&
 				double r = strtod(emissiveColor.c_str(), &end);
 				double g = strtod(end, &end);
 				double b = strtod(end, nullptr);
-				toMaterial.SetEmissiveColor(geo3dml::Color(r, g, b, 1));
+				toMaterial.SetEmissiveColor(geo3dml::Color(r, g, b, 1.0));
 			} else if (geo3dml::IsiEqual(localName, Element_BaseTexture)) {
 				geo3dml::Texture tex;
 				if (ReadTexture(reader, Element_BaseTexture, tex)) {
@@ -128,7 +128,7 @@ bool XMLMaterialReader::ReadMaterial(xmlTextReaderPtr reader, const std::string&
 				double r = strtod(specularColor.c_str(), &end);
 				double g = strtod(end, &end);
 				double b = strtod(end, nullptr);
-				toMaterial.SetSpecularColor(geo3dml::Color(r, g, b, 1));
+				toMaterial.SetSpecularColor(geo3dml::Color(r, g, b, 1.0));
 			} else if (geo3dml::IsiEqual(localName, Element_IndexOfRefraction)) {
 				std::string v;
 				if (!XMLReaderHelper::TextNode(reader, Element_IndexOfRefraction, v)) {
@@ -241,7 +241,7 @@ bool XMLMaterialReader::ReadTexture(xmlTextReaderPtr reader, const std::string& 
 					double r = strtod(color.c_str(), &end);
 					double g = strtod(end, &end);
 					double b = strtod(end, nullptr);
-					gbSymbol.SetStrokeColor(geo3dml::Color(r, g, b, 1));
+					gbSymbol.SetStrokeColor(geo3dml::Color(r, g, b, 1.0));
 				} else {
 					SetStatus(false, color);
 					break;
@@ -253,7 +253,7 @@ bool XMLMaterialReader::ReadTexture(xmlTextReaderPtr reader, const std::string& 
 					double r = strtod(color.c_str(), &end);
 					double g = strtod(end, &end);
 					double b = strtod(end, nullptr);
-					gbSymbol.SetFillColor(geo3dml::Color(r, g, b, 1));
+					gbSymbol.SetFillColor(geo3dml::Color(r, g, b, 1.0));
 				} else {
 					SetStatus(false, color);
 					break;

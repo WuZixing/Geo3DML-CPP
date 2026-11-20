@@ -185,9 +185,9 @@ bool uuid_from_string( const char* str, uuid* out )
 		}
 		else
 		{
-			if( !isxdigit( c ) )
+			if( !isxdigit( (unsigned char)c ) )
 				return false;
-			*outc = (char)tolower( c );
+			*outc = (char)tolower( (unsigned char)c );
 			++outc;
 		}
 	}

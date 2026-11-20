@@ -15,7 +15,7 @@ FeatureClass& FeatureClass::SetName(const std::string& name) {
 	return *this;
 }
 
-std::string FeatureClass::GetName() const {
+const std::string& FeatureClass::GetName() const {
 	return name_;
 }
 
@@ -57,7 +57,7 @@ FeatureClass& FeatureClass::SetParentModel(const std::string& id) {
 	return *this;
 }
 
-std::string FeatureClass::GetParentModel() const {
+const std::string& FeatureClass::GetParentModel() const {
 	return parentModelId_;
 }
 

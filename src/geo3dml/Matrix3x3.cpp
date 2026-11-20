@@ -5,35 +5,19 @@
 using namespace geo3dml;
 
 Matrix3x3::Matrix3x3() {
-    Identify();
+    Identity();
 }
 
-Matrix3x3::Matrix3x3(const Matrix3x3& m) {
-    for (int i = 0; i < 9; ++i) {
-        matrix_[i] = m.matrix_[i];
-    }
-}
-
-Matrix3x3::~Matrix3x3() {
-
-}
-
-Matrix3x3& Matrix3x3::operator=(const Matrix3x3& m) {
-    if (this == &m) {
-        return *this;
-    }
-    for (int i = 0; i < 9; ++i) {
-        matrix_[i] = m.matrix_[i];
-    }
-    return *this;
-}
-
-Matrix3x3& Matrix3x3::Identify() {
+Matrix3x3& Matrix3x3::Identity() {
     std::memset(matrix_, 0, sizeof(double) * 9);
     matrix_[0] = 1;
     matrix_[4] = 1;
     matrix_[8] = 1;
     return *this;
+}
+
+Matrix3x3& Matrix3x3::Identify() {
+    return Identity();
 }
 
 Matrix3x3& Matrix3x3::Element(int row, int col, double v) {

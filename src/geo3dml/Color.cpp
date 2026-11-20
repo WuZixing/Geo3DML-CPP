@@ -31,6 +31,14 @@ Color::Color(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 	SetA(a);
 }
 
+Color::Color(int r, int g, int b, int a) {
+	color_ = 0;
+	SetR(static_cast<unsigned char>(std::min(255, std::max(0, r))));
+	SetG(static_cast<unsigned char>(std::min(255, std::max(0, g))));
+	SetB(static_cast<unsigned char>(std::min(255, std::max(0, b))));
+	SetA(static_cast<unsigned char>(std::min(255, std::max(0, a))));
+}
+
 Color::~Color() {
 
 }

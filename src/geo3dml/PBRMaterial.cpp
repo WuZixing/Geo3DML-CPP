@@ -4,6 +4,7 @@
 using namespace geo3dml;
 
 PBRMaterial::PBRMaterial() {
+	baseColor_ = Color(1.0, 1.0, 1.0, 1.0);
 	metallic_ = 0.3;
 	roughness_ = 0.7;
 	indexOfRefraction_ = 0;

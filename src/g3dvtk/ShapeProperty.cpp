@@ -8,7 +8,6 @@ using namespace g3dvtk;
 
 ShapeProperty::ShapeProperty() {
 	dataSet_ = vtkSmartPointer<vtkDataSetAttributes>::New();
-	baseIndexOfFields_ = dataSet_->GetNumberOfArrays();
 }
 
 ShapeProperty::~ShapeProperty() {
@@ -17,7 +16,6 @@ ShapeProperty::~ShapeProperty() {
 
 void ShapeProperty::BindDataSet(vtkDataSetAttributes* ds) {
 	// substitue ds for dataset_.
-	baseIndexOfFields_ = ds->GetNumberOfArrays();
 	int arrayNum = dataSet_->GetNumberOfArrays();
 	for (int i = 0; i < arrayNum; ++i) {
 		ds->AddArray(dataSet_->GetAbstractArray(i));
