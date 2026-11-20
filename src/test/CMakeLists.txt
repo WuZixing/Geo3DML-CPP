@@ -36,7 +36,7 @@ target_include_directories(Geo3DMLUnitTest PRIVATE
 )
 target_compile_definitions(Geo3DMLUnitTest PRIVATE
   LIBXML_STATIC
-  TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+  TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
 )
 target_link_libraries(Geo3DMLUnitTest PRIVATE
   ${GEO3DML_LIBRARIES}

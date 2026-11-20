@@ -4,7 +4,7 @@ endif()
 
 add_executable(libGeo3DMLExample main.cpp)
 target_compile_definitions(libGeo3DMLExample PRIVATE
-  EXAMPLE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../test/data"
+  EXAMPLE_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
 )
 
 target_include_directories(libGeo3DMLExample PRIVATE
