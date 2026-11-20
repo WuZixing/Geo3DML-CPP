@@ -19,6 +19,7 @@ add_executable(Geo3DMLUnitTest
   unit/geo3dml/test_style_rule.cpp
   unit/geo3dml/test_ownership.cpp
   unit/geo3dml/test_default_bounds.cpp
+  unit/geo3dml/test_numeric_fixes.cpp
   unit/g3dxml/test_encoding.cpp
   unit/g3dxml/test_xml_reader.cpp
   unit/g3dxml/test_layer_writer.cpp

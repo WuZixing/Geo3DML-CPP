@@ -130,9 +130,5 @@ double Field::NoDataAsDouble() const {
 }
 
 bool Field::NoDataAsBool() const {
-	if (noDataValue_.compare("0") == 0 || noDataValue_.compare("false") == 0 || noDataValue_.compare("False") == 0 || noDataValue_.compare("FALSE") == 0 || noDataValue_.compare("f") == 0 || noDataValue_.compare("F") == 0) {
-		return false;
-	} else {
-		return true;
-	}
+	return geo3dml::IsTrue(noDataValue_);
 }

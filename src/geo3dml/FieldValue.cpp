@@ -33,6 +33,7 @@ FieldValue::FieldValue(const std::string& fieldName, double value) : fieldName_(
 }
 
 FieldValue::FieldValue(const std::string& fieldName, const std::string& value) : fieldName_(fieldName) {
+	value_.vDouble = 0;
 	strValue_ = value;
 	valueType_ = Field::ValueType::Text;
 }
@@ -95,17 +96,29 @@ bool FieldValue::IsString() const {
 }
 
 bool FieldValue::GetBool() const {
+	if (valueType_ != Field::ValueType::Boolean) {
+		return false;
+	}
 	return value_.vBool;
 }
 
 int FieldValue::GetInt() const {
+	if (valueType_ != Field::ValueType::Integer) {
+		return 0;
+	}
 	return value_.vInt;
 }
 
 double FieldValue::GetDouble() const {
+	if (valueType_ != Field::ValueType::Double) {
+		return 0;
+	}
 	return value_.vDouble;
 }
 
 std::string FieldValue::GetString() const {
+	if (valueType_ != Field::ValueType::Text) {
+		return std::string();
+	}
 	return strValue_;
 }

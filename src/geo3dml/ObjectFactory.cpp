@@ -40,6 +40,8 @@ Actor* ObjectFactory::NewActor() {
 Geometry* ObjectFactory::NewGeometry(const std::string& typeName) {
 	if (IsiEqual(typeName, "TIN")) {
 		return NewTIN();
+	} else if (IsiEqual(typeName, "MultiTIN")) {
+		return NewMultiTIN();
 	} else if (IsiEqual(typeName, "CornerPointGrid")) {
 		return NewCornerPointGrid();
 	} else if (IsiEqual(typeName, "CuboidVolume")) {
@@ -69,6 +71,10 @@ std::string ObjectFactory::TypeNameOfGeometry(Geometry* shape) {
 	TIN* tin = dynamic_cast<TIN*>(shape);
 	if (tin != nullptr) {
 		return std::string("TIN");
+	}
+	MultiTIN* mTin = dynamic_cast<MultiTIN*>(shape);
+	if (mTin != nullptr) {
+		return std::string("MultiTIN");
 	}
 	CornerPointGrid* cGrid = dynamic_cast<CornerPointGrid*>(shape);
 	if (cGrid != nullptr) {

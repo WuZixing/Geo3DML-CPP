@@ -1,6 +1,9 @@
 #include <geo3dml/StyleRuleEqualTo.h>
-#include <sstream>
+#include <algorithm>
 #include <cmath>
+#include <iomanip>
+#include <limits>
+#include <sstream>
 #include <geo3dml/Utils.h>
 
 using namespace geo3dml;
@@ -26,7 +29,7 @@ StyleRuleEqualTo::StyleRuleEqualTo(const Field& fieldDef, const FieldValue* valu
 			break;
 		}
 		case Field::ValueType::Double: {
-			ostr << value->GetDouble();
+			ostr << std::setprecision(std::numeric_limits<double>::max_digits10) << value->GetDouble();
 			valueLiteral_ = ostr.str();
 			break;
 		}
@@ -79,7 +82,8 @@ bool StyleRuleEqualTo::DoesFeatureMatch(Feature* feature) const {
 		}
 		case Field::ValueType::Double: {
 			double v = strtod(valueLiteral_.c_str(), NULL);
-			return std::fabs(fieldValue->GetDouble() - v) < 1e-6;
+			double tolerance = 1e-6 * std::max(1.0, std::fabs(fieldValue->GetDouble()));
+			return std::fabs(fieldValue->GetDouble() - v) < tolerance;
 		}
 		case Field::ValueType::Text: {
 			return valueLiteral_ == fieldValue->GetString();

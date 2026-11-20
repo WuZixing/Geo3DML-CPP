@@ -1,9 +1,10 @@
 #include <geo3dml/Utils.h>
+#include <algorithm>
 #include <cmath>
 #include <cctype>
 
 bool geo3dml::IsZero(double v) {
-    return std::fabs(v) <= 10e-6;
+    return std::fabs(v) <= 1e-6;
 }
 
 bool geo3dml::IsTrue(const std::string& s) {
@@ -20,22 +21,18 @@ bool geo3dml::IsTrue(const std::string& s) {
     }
 }
 
-bool charCmp(const char& c1, const char& c2) {
-    if (c1 == c2) {
-        return true;
-    } else {
-        return std::tolower(c1) == std::tolower(c2);
+namespace {
+    bool charCmp(char c1, char c2) {
+        if (c1 == c2) {
+            return true;
+        }
+        return std::tolower(static_cast<unsigned char>(c1)) == std::tolower(static_cast<unsigned char>(c2));
     }
 }
 
 bool geo3dml::IsiEqual(const std::string& a, const std::string& b) {
-#ifdef _WIN32
-    return _stricmp(a.c_str(), b.c_str()) == 0;
-#else
     if (a.size() != b.size()) {
         return false;
-    } else {
-        return std::equal(a.cbegin(), a.cend(), b.cbegin(), &charCmp);
     }
-#endif
+    return std::equal(a.cbegin(), a.cend(), b.cbegin(), &charCmp);
 }

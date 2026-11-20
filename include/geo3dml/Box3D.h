@@ -12,7 +12,7 @@ namespace geo3dml {
 		};
 
 		bool IsEmpty() const {
-			return min.x > max.x;
+			return min.x > max.x || min.y > max.y || min.z > max.z;
 		};
 		
 		bool IsValid() const {

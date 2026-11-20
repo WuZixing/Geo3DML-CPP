@@ -6,9 +6,21 @@ using namespace geo3dml;
 
 std::string Object::NewID() {
 	uuid id;
-	uuid4_generate(&id);
 	char strId[37] = {'\0'};
-	return std::string(uuid_to_string(&id, strId));
+	for (int attempt = 0; attempt < 3; ++attempt) {
+		uuid4_generate(&id);
+		bool allZero = true;
+		for (int i = 0; i < 16; ++i) {
+			if (id.bytes[i] != 0) {
+				allZero = false;
+				break;
+			}
+		}
+		if (!allZero) {
+			return std::string(uuid_to_string(&id, strId));
+		}
+	}
+	return std::string();
 }
 
 Object::Object() {

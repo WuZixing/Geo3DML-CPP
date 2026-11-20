@@ -57,7 +57,7 @@ Vector3D& Vector3D::Z(double z) {
 }
 
 double Vector3D::LengthSquared() const {
-    return std::pow(x_, 2) + std::pow(y_, 2) + std::pow(z_, 2);
+    return x_ * x_ + y_ * y_ + z_ * z_;
 }
 
 double Vector3D::Length() const {

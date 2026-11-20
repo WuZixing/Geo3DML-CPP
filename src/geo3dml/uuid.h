@@ -281,7 +281,7 @@ int uuid_type( uuid* id )
 				case 9:
 				case 10:
 				case 11:
-					return 4;
+					return 3;
 				default:
 					return -1;
 			}
