@@ -32,8 +32,6 @@ add_executable(Geo3DMLUnitTest
   unit/g3dxml/RoundTripHelper.h
 )
 target_include_directories(Geo3DMLUnitTest PRIVATE
-  ${GEO3DML_INCLUDE_DIRS}
-  ${G3DXML_INCLUDE_DIRS}
   ${G3DLIBXML2_INCLUDE_DIRS}
   ${CMAKE_CURRENT_SOURCE_DIR}/unit
 )
@@ -42,8 +40,8 @@ target_compile_definitions(Geo3DMLUnitTest PRIVATE
   TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
 )
 target_link_libraries(Geo3DMLUnitTest PRIVATE
-  ${GEO3DML_LIBRARIES}
-  ${G3DXML_LIBRARIES}
+  libGeo3DML
+  libG3DXML
   GTest::gtest
   GTest::gtest_main
 )
@@ -58,20 +56,16 @@ include(GoogleTest)
 gtest_discover_tests(Geo3DMLUnitTest PROPERTIES TIMEOUT 60)
 
 if(USE_G3DVTK_LIBRARIES)
-  find_package(VTK CONFIG REQUIRED)
+  find_package(VTK REQUIRED COMPONENTS ${G3DVTK_VTK_COMPONENTS})
 
   add_executable(Geo3DVTKUnitTest
     unit/g3dvtk/test_g3dvtk_geometry.cpp
     unit/g3dvtk/test_g3dvtk_color.cpp
     unit/g3dvtk/test_g3dvtk_shape_property.cpp
   )
-  target_include_directories(Geo3DVTKUnitTest PRIVATE
-    ${GEO3DML_INCLUDE_DIRS}
-    ${G3DVTK_INCLUDE_DIRS}
-  )
   target_link_libraries(Geo3DVTKUnitTest PRIVATE
-    ${GEO3DML_LIBRARIES}
-    ${G3DVTK_LIBRARIES}
+    libGeo3DML
+    libG3DVTK
     ${VTK_LIBRARIES}
     GTest::gtest
     GTest::gtest_main
@@ -81,16 +75,12 @@ if(USE_G3DVTK_LIBRARIES)
       $<TARGET_FILE:GTest::gtest> $<TARGET_FILE:GTest::gtest_main>
       $<TARGET_FILE_DIR:Geo3DVTKUnitTest>
   )
-  foreach(vtkLib IN LISTS VTK_LIBRARIES)
-    if(TARGET ${vtkLib})
-      get_target_property(vtkLibType ${vtkLib} TYPE)
-      if(vtkLibType STREQUAL "SHARED_LIBRARY")
-        add_custom_command(TARGET Geo3DVTKUnitTest POST_BUILD
-          COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_FILE:${vtkLib}> $<TARGET_FILE_DIR:Geo3DVTKUnitTest>
-        )
-      endif()
-    endif()
-  endforeach()
+  add_custom_command(TARGET Geo3DVTKUnitTest POST_BUILD
+    COMMAND ${CMAKE_COMMAND}
+      -D TARGET_FILE=$<TARGET_FILE:Geo3DVTKUnitTest>
+      -D DEST_DIR=$<TARGET_FILE_DIR:Geo3DVTKUnitTest>
+      -D SEARCH_DIRECTORIES=${VTK_PREFIX_PATH}/bin
+      -P ${PROJECT_SOURCE_DIR}/src/cmake/CopyRuntimeDependencies.cmake
+  )
   gtest_discover_tests(Geo3DVTKUnitTest PROPERTIES TIMEOUT 60)
 endif()

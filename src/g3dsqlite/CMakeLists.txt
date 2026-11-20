@@ -1,24 +1,34 @@
-# Geo3DML SDK
-find_file(GEO3DML_HEADER "geo3dml/ObjectFactory.h" PATHS ${GEO3DML_INCLUDE_DIRS})
-if(NOT GEO3DML_HEADER)
-	message(SEND_ERROR "Can not find Geo3DML headers. Please set GEO3DML_INCLUDE_DIRS to the directory that contains file geo3dml/ObjectFactory.h.")
+if(MSVC)
+  add_compile_options(/utf-8)
 endif()
 
-# SQLiteCpp
-find_package(SQLiteCpp CONFIG REQUIRED)
-
-# output variables
+# output variables (kept for compatibility with existing consumer scripts)
 set(G3DSQLITE_INCLUDE_DIRS ${PROJECT_SOURCE_DIR}/include CACHE PATH "")
 set(G3DSQLITE_LIBRARIES libG3DSqlite CACHE STRING "")
 
-aux_source_directory(. G3DSQLITE_SOURCES)
-list(APPEND G3DSQLITE_HEADERS
-	${PROJECT_SOURCE_DIR}/include/g3dsqlite/Reader.h
+file(GLOB G3DSQLITE_SOURCES CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp
+)
+file(GLOB G3DSQLITE_PUBLIC_HEADERS CONFIGURE_DEPENDS LIST_DIRECTORIES false
+  ${PROJECT_SOURCE_DIR}/include/g3dsqlite/*.h
 )
 
-include_directories(${G3DSQLITE_INCLUDE_DIRS})
-add_library(${G3DSQLITE_LIBRARIES}
-	${G3DSQLITE_SOURCES}
-	${G3DSQLITE_HEADERS}
+add_library(libG3DSqlite STATIC
+  ${G3DSQLITE_SOURCES}
+  ${G3DSQLITE_PUBLIC_HEADERS}
 )
-target_link_libraries(${G3DSQLITE_LIBRARIES} PRIVATE SQLiteCpp)
+add_library(Geo3DML::g3dsqlite ALIAS libG3DSqlite)
+
+target_include_directories(libG3DSqlite PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_link_libraries(libG3DSqlite PUBLIC libGeo3DML)
+
+set_target_properties(libG3DSqlite PROPERTIES EXPORT_NAME g3dsqlite)
+
+install(TARGETS libG3DSqlite EXPORT Geo3DMLTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)

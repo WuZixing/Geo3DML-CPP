@@ -2,63 +2,55 @@ if(MSVC)
   add_compile_options(/utf-8)
 endif()
 
-# Geo3DML SDK
-find_file(GEO3DML_HEADER "geo3dml/ObjectFactory.h" PATHS ${GEO3DML_INCLUDE_DIRS})
-if(NOT GEO3DML_HEADER)
-  message(SEND_ERROR "Can not find Geo3DML headers. Please set GEO3DML_INCLUDE_DIRS to the directory that contains file geo3dml/ObjectFactory.h.")
-endif()
-
-# VTK
-#find_package(VTK 9.0 REQUIRED)
-find_package(VTK REQUIRED)
-if(NOT VTK_FOUND)
-  message(FATAL_ERROR "${VTK_NOT_FOUND_MESSAGE}")
-endif()
-message(STATUS "VTK_VERSION: ${VTK_VERSION}")
-if(VTK_VERSION VERSION_LESS "8.90.0")
-  # old system
-  include(${VTK_USE_FILE})
-else()
-  include_directories("${VTK_PREFIX_PATH}/include/vtk-${VTK_MAJOR_VERSION}.${VTK_MINOR_VERSION}")
-endif()
-
-# output variables
+# output variables (kept for compatibility with existing consumer scripts)
 set(G3DVTK_INCLUDE_DIRS ${PROJECT_SOURCE_DIR}/include CACHE PATH "")
 set(G3DVTK_LIBRARIES libG3DVTK CACHE STRING "")
 
-aux_source_directory(. G3DVTK_SOURCES)
-list(APPEND G3DVTK_HEADERS
-	Utils.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/ObjectFactory.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/TIN.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/MultiTIN.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/CornerPointGrid.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/ShapeProperty.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/LineString.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/ShapeHelper.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/Point.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/MultiPoint.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/Actor.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/ColorMap.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/ColorMapCoolToWarm.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/ColorMapPlasma.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/ColorMapViridis.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/ContinuousAttributeColorTransfer.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/DiscreteAttributeColorTransfer.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/Annotation.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/MultiLineString.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/TriangularPrismVolume.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/RectifiedGrid.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/CuboidVolume.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/TetrahedronVolume.h
-	${PROJECT_SOURCE_DIR}/include/g3dvtk/TruncatedRegularGrid.h
+set(G3DVTK_VTK_COMPONENTS
+  CommonCore
+  CommonDataModel
+  CommonExecutionModel
+  CommonTransforms
+  FiltersCore
+  FiltersGeneral
+  FiltersTexture
+  ImagingCore
+  ImagingGeneral
+  IOImage
+  RenderingCore
+  RenderingLabel
+  RenderingOpenGL2
+  CACHE INTERNAL "VTK components required by libG3DVTK"
+)
+find_package(VTK REQUIRED COMPONENTS ${G3DVTK_VTK_COMPONENTS})
+message(STATUS "VTK_VERSION: ${VTK_VERSION}")
+
+file(GLOB G3DVTK_SOURCES CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp
+)
+file(GLOB G3DVTK_PUBLIC_HEADERS CONFIGURE_DEPENDS LIST_DIRECTORIES false
+  ${PROJECT_SOURCE_DIR}/include/g3dvtk/*.h
 )
 
-include_directories(${GEO3DML_INCLUDE_DIRS})
-add_library(${G3DVTK_LIBRARIES}
-	${G3DVTK_SOURCES}
-	${G3DVTK_HEADERS}
+add_library(libG3DVTK STATIC
+  ${G3DVTK_SOURCES}
+  ${G3DVTK_PUBLIC_HEADERS}
+  Utils.h
 )
-target_link_libraries(${G3DVTK_LIBRARIES} 
-  PRIVATE ${GEO3DML_LIBRARIES} ${VTK_LIBRARIES}
+add_library(Geo3DML::g3dvtk ALIAS libG3DVTK)
+
+target_include_directories(libG3DVTK PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_link_libraries(libG3DVTK
+  PUBLIC libGeo3DML ${VTK_LIBRARIES}
+)
+
+set_target_properties(libG3DVTK PROPERTIES EXPORT_NAME g3dvtk)
+
+install(TARGETS libG3DVTK EXPORT Geo3DMLTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )

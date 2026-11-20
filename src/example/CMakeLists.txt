@@ -12,19 +12,16 @@ target_include_directories(libGeo3DMLExample PRIVATE
   ${G3DXML_INCLUDE_DIRS}
 )
 target_link_libraries(libGeo3DMLExample PRIVATE
-  ${GEO3DML_LIBRARIES}
-  ${G3DXML_LIBRARIES}
+  libGeo3DML
+  libG3DXML
 )
 
 if(USE_G3DVTK_LIBRARIES)
-  find_package(VTK CONFIG REQUIRED)
+  find_package(VTK REQUIRED COMPONENTS ${G3DVTK_VTK_COMPONENTS})
 
   target_compile_definitions(libGeo3DMLExample PRIVATE ENABLE_G3DVTK)
-  target_include_directories(libGeo3DMLExample PRIVATE
-    ${G3DVTK_INCLUDE_DIRS}
-  )
   target_link_libraries(libGeo3DMLExample PRIVATE
+    libG3DVTK
     ${VTK_LIBRARIES}
-    ${G3DVTK_LIBRARIES}
   )
 endif()
