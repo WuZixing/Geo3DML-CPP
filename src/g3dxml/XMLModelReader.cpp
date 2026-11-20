@@ -102,7 +102,7 @@ geo3dml::Model* XMLModelReader::LoadFromFile(const std::string& file) {
 		return NULL;
 	}
 	geo3dml::Model* model = NULL;
-	xmlTextReaderPtr reader = xmlReaderForFile(file.c_str(), fileEncoding.c_str(), 0);
+	xmlTextReaderPtr reader = xmlReaderForFile(file.c_str(), fileEncoding.c_str(), XML_PARSE_NONET);
 	if (reader != NULL) {
 		int status = xmlTextReaderRead(reader);
 		while (status == 1) {

@@ -1,367 +1,398 @@
-/*
- * Summary: interface for the I/O interfaces used by the parser
- * Description: interface for the I/O interfaces used by the parser
+/**
+ * @file
+ * 
+ * @brief I/O interfaces used by the parser
+ * 
+ * Functions and datatypes for parser input and output.
  *
- * Copy: See Copyright for the status of this software.
+ * @copyright See Copyright for the status of this software.
  *
- * Author: Daniel Veillard
+ * @author Daniel Veillard
  */
 
 #ifndef __XML_IO_H__
 #define __XML_IO_H__
 
 #include <stdio.h>
-#include "xmlversion.h"
+#include <libxml/xmlversion.h>
+#include <libxml/encoding.h>
+#define XML_TREE_INTERNALS
+#include <libxml/tree.h>
+#undef XML_TREE_INTERNALS
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/*
- * Those are the functions and datatypes for the parser input
- * I/O structures.
- */
-
 /**
- * xmlInputMatchCallback:
- * @filename: the filename or URI
+ * Callback used in the I/O Input API to detect if the current handler
+ * can provide input functionality for this resource.
  *
- * Callback used in the I/O Input API to detect if the current handler 
- * can provide input fonctionnalities for this resource.
- *
- * Returns 1 if yes and 0 if another Input module should be used
+ * @param filename  the filename or URI
+ * @returns 1 if yes and 0 if another Input module should be used
  */
-typedef int (XMLCALL *xmlInputMatchCallback) (char const *filename);
+typedef int (*xmlInputMatchCallback) (const char *filename);
 /**
- * xmlInputOpenCallback:
- * @filename: the filename or URI
- *
  * Callback used in the I/O Input API to open the resource
  *
- * Returns an Input context or NULL in case or error
+ * @param filename  the filename or URI
+ * @returns an Input context or NULL in case or error
  */
-typedef void * (XMLCALL *xmlInputOpenCallback) (char const *filename);
+typedef void * (*xmlInputOpenCallback) (const char *filename);
 /**
- * xmlInputReadCallback:
- * @context:  an Input context
- * @buffer:  the buffer to store data read
- * @len:  the length of the buffer in bytes
- *
  * Callback used in the I/O Input API to read the resource
  *
- * Returns the number of bytes read or -1 in case of error
+ * @param context  an Input context
+ * @param buffer  the buffer to store data read
+ * @param len  the length of the buffer in bytes
+ * @returns the number of bytes read or -1 in case of error
  */
-typedef int (XMLCALL *xmlInputReadCallback) (void * context, char * buffer, int len);
+typedef int (*xmlInputReadCallback) (void * context, char * buffer, int len);
 /**
- * xmlInputCloseCallback:
- * @context:  an Input context
- *
  * Callback used in the I/O Input API to close the resource
  *
- * Returns 0 or -1 in case of error
+ * @param context  an Input context
+ * @returns 0 or -1 in case of error
  */
-typedef int (XMLCALL *xmlInputCloseCallback) (void * context);
+typedef int (*xmlInputCloseCallback) (void * context);
 
 #ifdef LIBXML_OUTPUT_ENABLED
-/*
- * Those are the functions and datatypes for the library output
- * I/O structures.
- */
-
 /**
- * xmlOutputMatchCallback:
- * @filename: the filename or URI
+ * Callback used in the I/O Output API to detect if the current handler
+ * can provide output functionality for this resource.
  *
- * Callback used in the I/O Output API to detect if the current handler 
- * can provide output fonctionnalities for this resource.
- *
- * Returns 1 if yes and 0 if another Output module should be used
+ * @param filename  the filename or URI
+ * @returns 1 if yes and 0 if another Output module should be used
  */
-typedef int (XMLCALL *xmlOutputMatchCallback) (char const *filename);
+typedef int (*xmlOutputMatchCallback) (const char *filename);
 /**
- * xmlOutputOpenCallback:
- * @filename: the filename or URI
- *
  * Callback used in the I/O Output API to open the resource
  *
- * Returns an Output context or NULL in case or error
+ * @param filename  the filename or URI
+ * @returns an Output context or NULL in case or error
  */
-typedef void * (XMLCALL *xmlOutputOpenCallback) (char const *filename);
+typedef void * (*xmlOutputOpenCallback) (const char *filename);
 /**
- * xmlOutputWriteCallback:
- * @context:  an Output context
- * @buffer:  the buffer of data to write
- * @len:  the length of the buffer in bytes
- *
  * Callback used in the I/O Output API to write to the resource
  *
- * Returns the number of bytes written or -1 in case of error
+ * @param context  an Output context
+ * @param buffer  the buffer of data to write
+ * @param len  the length of the buffer in bytes
+ * @returns the number of bytes written or -1 in case of error
  */
-typedef int (XMLCALL *xmlOutputWriteCallback) (void * context, const char * buffer,
+typedef int (*xmlOutputWriteCallback) (void * context, const char * buffer,
                                        int len);
 /**
- * xmlOutputCloseCallback:
- * @context:  an Output context
- *
  * Callback used in the I/O Output API to close the resource
  *
- * Returns 0 or -1 in case of error
+ * @param context  an Output context
+ * @returns 0 or -1 in case of error
  */
-typedef int (XMLCALL *xmlOutputCloseCallback) (void * context);
+typedef int (*xmlOutputCloseCallback) (void * context);
 #endif /* LIBXML_OUTPUT_ENABLED */
 
-#ifdef __cplusplus
-}
-#endif
+/**
+ * Signature for the function doing the lookup for a suitable input method
+ * corresponding to an URI.
+ *
+ * @param URI  the URI to read from
+ * @param enc  the requested source encoding
+ * @returns the new xmlParserInputBuffer in case of success or NULL if no
+ *         method was found.
+ */
+typedef xmlParserInputBuffer *
+(*xmlParserInputBufferCreateFilenameFunc)(const char *URI, xmlCharEncoding enc);
 
-#include "globals.h"
-#include "tree.h"
-#include "parser.h"
-#include "encoding.h"
+/**
+ * Signature for the function doing the lookup for a suitable output method
+ * corresponding to an URI.
+ *
+ * @param URI  the URI to write to
+ * @param encoder  the requested target encoding
+ * @param compression  compression level
+ * @returns the new xmlOutputBuffer in case of success or NULL if no
+ *         method was found.
+ */
+typedef xmlOutputBuffer *
+(*xmlOutputBufferCreateFilenameFunc)(const char *URI,
+        xmlCharEncodingHandler *encoder, int compression);
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+/**
+ * Parser input buffer
+ *
+ * This struct and all related functions should ultimately
+ * be removed from the public interface.
+ */
 struct _xmlParserInputBuffer {
-    void*                  context;
-    xmlInputReadCallback   readcallback;
-    xmlInputCloseCallback  closecallback;
-    
-    xmlCharEncodingHandlerPtr encoder; /* I18N conversions to UTF-8 */
-    
-    xmlBufferPtr buffer;    /* Local buffer encoded in UTF-8 */
-    xmlBufferPtr raw;       /* if encoder != NULL buffer for raw input */
-    int compressed;         /* -1=unknown, 0=not compressed, 1=compressed */
-    int error;
-    unsigned long rawconsumed;/* amount consumed from raw */
+    void*                  context XML_DEPRECATED_MEMBER;
+    xmlInputReadCallback   readcallback XML_DEPRECATED_MEMBER;
+    xmlInputCloseCallback  closecallback XML_DEPRECATED_MEMBER;
+
+    /* I18N conversions to UTF-8 */
+    xmlCharEncodingHandler *encoder XML_DEPRECATED_MEMBER;
+
+    /* Local buffer encoded in UTF-8 */
+    xmlBuf *buffer XML_DEPRECATED_MEMBER;
+    /* if encoder != NULL buffer for raw input */
+    xmlBuf *raw XML_DEPRECATED_MEMBER;
+    /* -1=unknown, 0=not compressed, 1=compressed */
+    int	compressed XML_DEPRECATED_MEMBER;
+    int error XML_DEPRECATED_MEMBER;
+    /* amount consumed from raw */
+    unsigned long rawconsumed XML_DEPRECATED_MEMBER;
 };
 
 
 #ifdef LIBXML_OUTPUT_ENABLED
+/**
+ * Output buffer
+ */
 struct _xmlOutputBuffer {
     void*                   context;
     xmlOutputWriteCallback  writecallback;
     xmlOutputCloseCallback  closecallback;
-    
-    xmlCharEncodingHandlerPtr encoder; /* I18N conversions to UTF-8 */
-    
-    xmlBufferPtr buffer;    /* Local buffer encoded in UTF-8 or ISOLatin */
-    xmlBufferPtr conv;      /* if encoder != NULL buffer for output */
-    int written;            /* total number of byte written */
+
+    /* I18N conversions to UTF-8 */
+    xmlCharEncodingHandler *encoder;
+
+    /* Local buffer encoded in UTF-8 or ISOLatin */
+    xmlBuf *buffer;
+    /* if encoder != NULL buffer for output */
+    xmlBuf *conv;
+    /* total number of byte written */
+    int written;
     int error;
 };
 #endif /* LIBXML_OUTPUT_ENABLED */
 
+/** @cond ignore */
+
+XML_DEPRECATED
+XMLPUBFUN xmlParserInputBufferCreateFilenameFunc *
+__xmlParserInputBufferCreateFilenameValue(void);
+XML_DEPRECATED
+XMLPUBFUN xmlOutputBufferCreateFilenameFunc *
+__xmlOutputBufferCreateFilenameValue(void);
+
+#ifndef XML_GLOBALS_NO_REDEFINITION
+  #define xmlParserInputBufferCreateFilenameValue \
+    (*__xmlParserInputBufferCreateFilenameValue())
+  #define xmlOutputBufferCreateFilenameValue \
+    (*__xmlOutputBufferCreateFilenameValue())
+#endif
+
+/** @endcond */
+
 /*
  * Interfaces for input
  */
-XMLPUBFUN void XMLCALL  
-        xmlCleanupInputCallbacks                (void);
+XMLPUBFUN void
+	xmlCleanupInputCallbacks		(void);
 
-XMLPUBFUN int XMLCALL
-        xmlPopInputCallbacks                    (void);
+XMLPUBFUN int
+	xmlPopInputCallbacks			(void);
 
-XMLPUBFUN void XMLCALL  
-        xmlRegisterDefaultInputCallbacks        (void);
-XMLPUBFUN xmlParserInputBufferPtr XMLCALL
-        xmlAllocParserInputBuffer               (xmlCharEncoding enc);
+XMLPUBFUN void
+	xmlRegisterDefaultInputCallbacks	(void);
+XMLPUBFUN xmlParserInputBuffer *
+	xmlAllocParserInputBuffer		(xmlCharEncoding enc);
 
-XMLPUBFUN xmlParserInputBufferPtr XMLCALL
-        xmlParserInputBufferCreateFilename      (const char *URI,
+XMLPUBFUN xmlParserInputBuffer *
+	xmlParserInputBufferCreateFilename	(const char *URI,
                                                  xmlCharEncoding enc);
-XMLPUBFUN xmlParserInputBufferPtr XMLCALL
-        xmlParserInputBufferCreateFile          (FILE *file,
+XML_DEPRECATED
+XMLPUBFUN xmlParserInputBuffer *
+	xmlParserInputBufferCreateFile		(FILE *file,
                                                  xmlCharEncoding enc);
-XMLPUBFUN xmlParserInputBufferPtr XMLCALL
-        xmlParserInputBufferCreateFd            (int fd,
-                                                 xmlCharEncoding enc);
-XMLPUBFUN xmlParserInputBufferPtr XMLCALL
-        xmlParserInputBufferCreateMem           (const char *mem, int size,
-                                                 xmlCharEncoding enc);
-XMLPUBFUN xmlParserInputBufferPtr XMLCALL
-        xmlParserInputBufferCreateStatic        (const char *mem, int size,
-                                                 xmlCharEncoding enc);
-XMLPUBFUN xmlParserInputBufferPtr XMLCALL
-        xmlParserInputBufferCreateIO            (xmlInputReadCallback   ioread,
-                                                 xmlInputCloseCallback  ioclose,
-                                                 void *ioctx,
-                                                 xmlCharEncoding enc);
-XMLPUBFUN int XMLCALL   
-        xmlParserInputBufferRead                (xmlParserInputBufferPtr in,
-                                                 int len);
-XMLPUBFUN int XMLCALL   
-        xmlParserInputBufferGrow                (xmlParserInputBufferPtr in,
-                                                 int len);
-XMLPUBFUN int XMLCALL   
-        xmlParserInputBufferPush                (xmlParserInputBufferPtr in,
-                                                 int len,
-                                                 const char *buf);
-XMLPUBFUN void XMLCALL  
-        xmlFreeParserInputBuffer                (xmlParserInputBufferPtr in);
-XMLPUBFUN char * XMLCALL        
-        xmlParserGetDirectory                   (const char *filename);
+XMLPUBFUN xmlParserInputBuffer *
+	xmlParserInputBufferCreateFd		(int fd,
+	                                         xmlCharEncoding enc);
+XMLPUBFUN xmlParserInputBuffer *
+	xmlParserInputBufferCreateMem		(const char *mem, int size,
+	                                         xmlCharEncoding enc);
+XMLPUBFUN xmlParserInputBuffer *
+	xmlParserInputBufferCreateStatic	(const char *mem, int size,
+	                                         xmlCharEncoding enc);
+XMLPUBFUN xmlParserInputBuffer *
+	xmlParserInputBufferCreateIO		(xmlInputReadCallback   ioread,
+						 xmlInputCloseCallback  ioclose,
+						 void *ioctx,
+	                                         xmlCharEncoding enc);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlParserInputBufferRead		(xmlParserInputBuffer *in,
+						 int len);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlParserInputBufferGrow		(xmlParserInputBuffer *in,
+						 int len);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlParserInputBufferPush		(xmlParserInputBuffer *in,
+						 int len,
+						 const char *buf);
+XMLPUBFUN void
+	xmlFreeParserInputBuffer		(xmlParserInputBuffer *in);
+XMLPUBFUN char *
+	xmlParserGetDirectory			(const char *filename);
 
-XMLPUBFUN int XMLCALL     
-        xmlRegisterInputCallbacks               (xmlInputMatchCallback matchFunc,
-                                                 xmlInputOpenCallback openFunc,
-                                                 xmlInputReadCallback readFunc,
-                                                 xmlInputCloseCallback closeFunc);
+XMLPUBFUN int
+	xmlRegisterInputCallbacks		(xmlInputMatchCallback matchFunc,
+						 xmlInputOpenCallback openFunc,
+						 xmlInputReadCallback readFunc,
+						 xmlInputCloseCallback closeFunc);
 
-xmlParserInputBufferPtr
-        __xmlParserInputBufferCreateFilename(const char *URI,
-                                                                                xmlCharEncoding enc);
-
-#if defined(_WIN32) || defined (__DJGPP__) && !defined (__CYGWIN__)
-/**
-* __xmlIOWin32UTF8ToWChar:
-* @u8String:  uft-8 string
-*
-* Convert a string from utf-8 to wchar (WINDOWS ONLY!)
-*/
-XMLPUBFUN wchar_t* XMLCALL __xmlIOWin32UTF8ToWChar(const char *u8String);
-#endif
+XMLPUBFUN xmlParserInputBuffer *
+	__xmlParserInputBufferCreateFilename(const char *URI,
+						xmlCharEncoding enc);
 
 #ifdef LIBXML_OUTPUT_ENABLED
 /*
  * Interfaces for output
  */
-XMLPUBFUN void XMLCALL  
-        xmlCleanupOutputCallbacks               (void);
-XMLPUBFUN void XMLCALL  
-        xmlRegisterDefaultOutputCallbacks(void);
-XMLPUBFUN xmlOutputBufferPtr XMLCALL
-        xmlAllocOutputBuffer            (xmlCharEncodingHandlerPtr encoder);
+XMLPUBFUN void
+	xmlCleanupOutputCallbacks		(void);
+XMLPUBFUN int
+	xmlPopOutputCallbacks			(void);
+XMLPUBFUN void
+	xmlRegisterDefaultOutputCallbacks(void);
+XMLPUBFUN xmlOutputBuffer *
+	xmlAllocOutputBuffer		(xmlCharEncodingHandler *encoder);
 
-XMLPUBFUN xmlOutputBufferPtr XMLCALL
-        xmlOutputBufferCreateFilename   (const char *URI,
-                                         xmlCharEncodingHandlerPtr encoder,
-                                         int compression);
+XMLPUBFUN xmlOutputBuffer *
+	xmlOutputBufferCreateFilename	(const char *URI,
+					 xmlCharEncodingHandler *encoder,
+					 int compression);
 
-XMLPUBFUN xmlOutputBufferPtr XMLCALL
-        xmlOutputBufferCreateFile       (FILE *file,
-                                         xmlCharEncodingHandlerPtr encoder);
+XMLPUBFUN xmlOutputBuffer *
+	xmlOutputBufferCreateFile	(FILE *file,
+					 xmlCharEncodingHandler *encoder);
 
-XMLPUBFUN xmlOutputBufferPtr XMLCALL
-        xmlOutputBufferCreateBuffer     (xmlBufferPtr buffer,
-                                         xmlCharEncodingHandlerPtr encoder);
+XMLPUBFUN xmlOutputBuffer *
+	xmlOutputBufferCreateBuffer	(xmlBuffer *buffer,
+					 xmlCharEncodingHandler *encoder);
 
-XMLPUBFUN xmlOutputBufferPtr XMLCALL
-        xmlOutputBufferCreateFd         (int fd,
-                                         xmlCharEncodingHandlerPtr encoder);
+XMLPUBFUN xmlOutputBuffer *
+	xmlOutputBufferCreateFd		(int fd,
+					 xmlCharEncodingHandler *encoder);
 
-XMLPUBFUN xmlOutputBufferPtr XMLCALL
-        xmlOutputBufferCreateIO         (xmlOutputWriteCallback   iowrite,
-                                         xmlOutputCloseCallback  ioclose,
-                                         void *ioctx,
-                                         xmlCharEncodingHandlerPtr encoder);
+XMLPUBFUN xmlOutputBuffer *
+	xmlOutputBufferCreateIO		(xmlOutputWriteCallback   iowrite,
+					 xmlOutputCloseCallback  ioclose,
+					 void *ioctx,
+					 xmlCharEncodingHandler *encoder);
 
-XMLPUBFUN int XMLCALL   
-        xmlOutputBufferWrite            (xmlOutputBufferPtr out,
-                                         int len,
-                                         const char *buf);
-XMLPUBFUN int XMLCALL   
-        xmlOutputBufferWriteString      (xmlOutputBufferPtr out,
-                                         const char *str);
-XMLPUBFUN int XMLCALL   
-        xmlOutputBufferWriteEscape      (xmlOutputBufferPtr out,
-                                         const xmlChar *str,
-                                         xmlCharEncodingOutputFunc escaping);
+/* Couple of APIs to get the output without digging into the buffers */
+XMLPUBFUN const xmlChar *
+        xmlOutputBufferGetContent       (xmlOutputBuffer *out);
+XMLPUBFUN size_t
+        xmlOutputBufferGetSize          (xmlOutputBuffer *out);
 
-XMLPUBFUN int XMLCALL   
-        xmlOutputBufferFlush            (xmlOutputBufferPtr out);
-XMLPUBFUN int XMLCALL   
-        xmlOutputBufferClose            (xmlOutputBufferPtr out);
+XMLPUBFUN int
+	xmlOutputBufferWrite		(xmlOutputBuffer *out,
+					 int len,
+					 const char *buf);
+XMLPUBFUN int
+	xmlOutputBufferWriteString	(xmlOutputBuffer *out,
+					 const char *str);
+XMLPUBFUN int
+	xmlOutputBufferWriteEscape	(xmlOutputBuffer *out,
+					 const xmlChar *str,
+					 xmlCharEncodingOutputFunc escaping);
 
-XMLPUBFUN int XMLCALL     
-        xmlRegisterOutputCallbacks      (xmlOutputMatchCallback matchFunc,
-                                         xmlOutputOpenCallback openFunc,
-                                         xmlOutputWriteCallback writeFunc,
-                                         xmlOutputCloseCallback closeFunc);
+XMLPUBFUN int
+	xmlOutputBufferFlush		(xmlOutputBuffer *out);
+XMLPUBFUN int
+	xmlOutputBufferClose		(xmlOutputBuffer *out);
 
-xmlOutputBufferPtr
-        __xmlOutputBufferCreateFilename(const char *URI,
-                              xmlCharEncodingHandlerPtr encoder,
+XMLPUBFUN int
+	xmlRegisterOutputCallbacks	(xmlOutputMatchCallback matchFunc,
+					 xmlOutputOpenCallback openFunc,
+					 xmlOutputWriteCallback writeFunc,
+					 xmlOutputCloseCallback closeFunc);
+
+XMLPUBFUN xmlOutputBuffer *
+	__xmlOutputBufferCreateFilename(const char *URI,
+                              xmlCharEncodingHandler *encoder,
                               int compression);
-
-#ifdef LIBXML_HTTP_ENABLED
-/*  This function only exists if HTTP support built into the library  */
-XMLPUBFUN void XMLCALL  
-        xmlRegisterHTTPPostCallbacks    (void );
-#endif /* LIBXML_HTTP_ENABLED */
-        
 #endif /* LIBXML_OUTPUT_ENABLED */
 
-XMLPUBFUN xmlParserInputPtr XMLCALL
-        xmlCheckHTTPInput               (xmlParserCtxtPtr ctxt,
-                                         xmlParserInputPtr ret);
+XML_DEPRECATED
+XMLPUBFUN xmlParserInput *
+	xmlCheckHTTPInput		(xmlParserCtxt *ctxt,
+					 xmlParserInput *ret);
 
-/*
- * A predefined entity loader disabling network accesses
- */
-XMLPUBFUN xmlParserInputPtr XMLCALL 
-        xmlNoNetExternalEntityLoader    (const char *URL,
-                                         const char *ID,
-                                         xmlParserCtxtPtr ctxt);
+XML_DEPRECATED
+XMLPUBFUN xmlParserInput *
+	xmlNoNetExternalEntityLoader	(const char *URL,
+					 const char *ID,
+					 xmlParserCtxt *ctxt);
 
-/* 
- * xmlNormalizeWindowsPath is obsolete, don't use it. 
- * Check xmlCanonicPath in uri.h for a better alternative.
- */
-XMLPUBFUN xmlChar * XMLCALL 
-        xmlNormalizeWindowsPath         (const xmlChar *path);
+XML_DEPRECATED
+XMLPUBFUN xmlChar *
+	xmlNormalizeWindowsPath		(const xmlChar *path);
 
-XMLPUBFUN int XMLCALL   
-        xmlCheckFilename                (const char *path);
-/**
- * Default 'file://' protocol callbacks 
- */
-XMLPUBFUN int XMLCALL   
-        xmlFileMatch                    (const char *filename);
-XMLPUBFUN void * XMLCALL        
-        xmlFileOpen                     (const char *filename);
-XMLPUBFUN int XMLCALL   
-        xmlFileRead                     (void * context, 
-                                         char * buffer, 
-                                         int len);
-XMLPUBFUN int XMLCALL   
-        xmlFileClose                    (void * context);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlCheckFilename		(const char *path);
 
-/**
- * Default 'http://' protocol callbacks 
- */
-#ifdef LIBXML_HTTP_ENABLED
-XMLPUBFUN int XMLCALL   
-        xmlIOHTTPMatch                  (const char *filename);
-XMLPUBFUN void * XMLCALL        
-        xmlIOHTTPOpen                   (const char *filename);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlFileMatch			(const char *filename);
+XML_DEPRECATED
+XMLPUBFUN void *
+	xmlFileOpen			(const char *filename);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlFileRead			(void * context,
+					 char * buffer,
+					 int len);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlFileClose			(void * context);
+
+#ifdef LIBXML_HTTP_STUBS_ENABLED
+/** @cond IGNORE */
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlIOHTTPMatch			(const char *filename);
+XML_DEPRECATED
+XMLPUBFUN void *
+	xmlIOHTTPOpen			(const char *filename);
 #ifdef LIBXML_OUTPUT_ENABLED
-XMLPUBFUN void * XMLCALL        
-        xmlIOHTTPOpenW                  (const char * post_uri,
-                                         int   compression );
+XML_DEPRECATED
+XMLPUBFUN void
+	xmlRegisterHTTPPostCallbacks	(void );
+XML_DEPRECATED
+XMLPUBFUN void *
+	xmlIOHTTPOpenW			(const char * post_uri,
+					 int   compression );
 #endif /* LIBXML_OUTPUT_ENABLED */
-XMLPUBFUN int XMLCALL   
-        xmlIOHTTPRead                   (void * context, 
-                                         char * buffer, 
-                                         int len);
-XMLPUBFUN int XMLCALL   
-        xmlIOHTTPClose                  (void * context);
-#endif /* LIBXML_HTTP_ENABLED */
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlIOHTTPRead			(void * context,
+					 char * buffer,
+					 int len);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlIOHTTPClose			(void * context);
+/** @endcond */
+#endif /* LIBXML_HTTP_STUBS_ENABLED */
 
-/**
- * Default 'ftp://' protocol callbacks 
- */
-#ifdef LIBXML_FTP_ENABLED 
-XMLPUBFUN int XMLCALL   
-        xmlIOFTPMatch                   (const char *filename);
-XMLPUBFUN void * XMLCALL        
-        xmlIOFTPOpen                    (const char *filename);
-XMLPUBFUN int XMLCALL   
-        xmlIOFTPRead                    (void * context, 
-                                         char * buffer, 
-                                         int len);
-XMLPUBFUN int XMLCALL   
-        xmlIOFTPClose                   (void * context);
-#endif /* LIBXML_FTP_ENABLED */
+XMLPUBFUN xmlParserInputBufferCreateFilenameFunc
+	xmlParserInputBufferCreateFilenameDefault(
+		xmlParserInputBufferCreateFilenameFunc func);
+XMLPUBFUN xmlOutputBufferCreateFilenameFunc
+	xmlOutputBufferCreateFilenameDefault(
+		xmlOutputBufferCreateFilenameFunc func);
+XML_DEPRECATED
+XMLPUBFUN xmlOutputBufferCreateFilenameFunc
+	xmlThrDefOutputBufferCreateFilenameDefault(
+		xmlOutputBufferCreateFilenameFunc func);
+XML_DEPRECATED
+XMLPUBFUN xmlParserInputBufferCreateFilenameFunc
+	xmlThrDefParserInputBufferCreateFilenameDefault(
+		xmlParserInputBufferCreateFilenameFunc func);
 
 #ifdef __cplusplus
 }

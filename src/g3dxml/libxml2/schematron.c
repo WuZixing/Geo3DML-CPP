@@ -3,7 +3,7 @@
  *
  * See Copyright for the status of this software.
  *
- * Daniel Veillard <daniel@veillard.com>
+ * Author: Daniel Veillard
  */
 
 /*
@@ -25,6 +25,7 @@
 
 #ifdef LIBXML_SCHEMATRON_ENABLED
 
+#include <stdlib.h>
 #include <string.h>
 #include <libxml/parser.h>
 #include <libxml/tree.h>
@@ -33,6 +34,9 @@
 #include <libxml/xpathInternals.h>
 #include <libxml/pattern.h>
 #include <libxml/schematron.h>
+
+#include "private/error.h"
+#include "private/memory.h"
 
 #define SCHEMATRON_PARSE_OPTIONS XML_PARSE_NOENT
 
@@ -60,24 +64,23 @@ static const xmlChar *xmlOldSchematronNs = SCT_OLD_NS;
        node = node->next;                                               \
    }
 
-/**
- * TODO:
- *
- * macro to flag unimplemented blocks
- */
-#define TODO                                                            \
-    xmlGenericError(xmlGenericErrorContext,                             \
-            "Unimplemented block at %s:%d\n",                           \
-            __FILE__, __LINE__);
-
 typedef enum {
     XML_SCHEMATRON_ASSERT=1,
     XML_SCHEMATRON_REPORT=2
 } xmlSchematronTestType;
 
 /**
- * _xmlSchematronTest:
- *
+ * A Schematron let variable
+ */
+typedef struct _xmlSchematronLet xmlSchematronLet;
+typedef xmlSchematronLet *xmlSchematronLetPtr;
+struct _xmlSchematronLet {
+    xmlSchematronLetPtr next; /* the next let variable in the list */
+    xmlChar *name;            /* the name of the variable */
+    xmlXPathCompExprPtr comp; /* the compiled expression */
+};
+
+/**
  * A Schematrons test, either an assert or a report
  */
 typedef struct _xmlSchematronTest xmlSchematronTest;
@@ -92,8 +95,6 @@ struct _xmlSchematronTest {
 };
 
 /**
- * _xmlSchematronRule:
- *
  * A Schematrons rule
  */
 typedef struct _xmlSchematronRule xmlSchematronRule;
@@ -106,11 +107,10 @@ struct _xmlSchematronRule {
     xmlSchematronTestPtr tests; /* the list of tests */
     xmlPatternPtr pattern;      /* the compiled pattern associated */
     xmlChar *report;            /* the message to report */
+    xmlSchematronLetPtr lets;   /* the list of let variables */
 };
 
 /**
- * _xmlSchematronPattern:
- *
  * A Schematrons pattern
  */
 typedef struct _xmlSchematronPattern xmlSchematronPattern;
@@ -122,8 +122,6 @@ struct _xmlSchematronPattern {
 };
 
 /**
- * _xmlSchematron:
- *
  * A Schematrons definition
  */
 struct _xmlSchematron {
@@ -133,7 +131,7 @@ struct _xmlSchematron {
     int flags;                  /* specific to this schematron */
 
     void *_private;             /* unused by the library */
-    xmlDictPtr dict;            /* the dictionnary used internally */
+    xmlDictPtr dict;            /* the dictionary used internally */
 
     const xmlChar *title;       /* the title if any */
 
@@ -148,8 +146,6 @@ struct _xmlSchematron {
 };
 
 /**
- * xmlSchematronValidCtxt:
- *
  * A Schematrons validation context
  */
 struct _xmlSchematronValidCtxt {
@@ -165,9 +161,17 @@ struct _xmlSchematronValidCtxt {
 
     FILE *outputFile;           /* if using XML_SCHEMATRON_OUT_FILE */
     xmlBufferPtr outputBuffer;  /* if using XML_SCHEMATRON_OUT_BUFFER */
+#ifdef LIBXML_OUTPUT_ENABLED
     xmlOutputWriteCallback iowrite; /* if using XML_SCHEMATRON_OUT_IO */
     xmlOutputCloseCallback  ioclose;
+#endif
     void *ioctx;
+
+    /* error reporting data */
+    void *userData;                      /* user specific data block */
+    xmlSchematronValidityErrorFunc error;/* the callback in case of errors */
+    xmlSchematronValidityWarningFunc warning;/* callback in case of warning */
+    xmlStructuredErrorFunc serror;       /* the structured function */
 };
 
 struct _xmlSchematronParserCtxt {
@@ -178,7 +182,7 @@ struct _xmlSchematronParserCtxt {
     const char *buffer;
     int size;
 
-    xmlDictPtr dict;            /* dictionnary for interned string names */
+    xmlDictPtr dict;            /* dictionary for interned string names */
 
     int nberrors;
     int err;
@@ -193,12 +197,11 @@ struct _xmlSchematronParserCtxt {
     int maxIncludes;            /* size of the array */
     xmlNodePtr *includes;       /* the array of includes */
 
-    /* error rreporting data */
+    /* error reporting data */
     void *userData;                      /* user specific data block */
     xmlSchematronValidityErrorFunc error;/* the callback in case of errors */
     xmlSchematronValidityWarningFunc warning;/* callback in case of warning */
     xmlStructuredErrorFunc serror;       /* the structured function */
-
 };
 
 #define XML_STRON_CTXT_PARSER 1
@@ -211,40 +214,36 @@ struct _xmlSchematronParserCtxt {
  ************************************************************************/
 
 /**
- * xmlSchematronPErrMemory:
- * @node: a context node
- * @extra:  extra informations
- *
  * Handle an out of memory condition
+ *
+ * @param ctxt  parser context
  */
 static void
-xmlSchematronPErrMemory(xmlSchematronParserCtxtPtr ctxt,
-                        const char *extra, xmlNodePtr node)
+xmlSchematronPErrMemory(xmlSchematronParserCtxtPtr ctxt)
 {
     if (ctxt != NULL)
         ctxt->nberrors++;
-    __xmlSimpleError(XML_FROM_SCHEMASP, XML_ERR_NO_MEMORY, node, NULL,
-                     extra);
+    xmlRaiseMemoryError(NULL, NULL, NULL, XML_FROM_SCHEMASP, NULL);
 }
 
 /**
- * xmlSchematronPErr:
- * @ctxt: the parsing context
- * @node: the context node
- * @error: the error code
- * @msg: the error message
- * @str1: extra data
- * @str2: extra data
- * 
  * Handle a parser error
+ *
+ * @param ctxt  the parsing context
+ * @param node  the context node
+ * @param error  the error code
+ * @param msg  the error message
+ * @param str1  extra data
+ * @param str2  extra data
  */
-static void
+static void LIBXML_ATTR_FORMAT(4,0)
 xmlSchematronPErr(xmlSchematronParserCtxtPtr ctxt, xmlNodePtr node, int error,
               const char *msg, const xmlChar * str1, const xmlChar * str2)
 {
     xmlGenericErrorFunc channel = NULL;
     xmlStructuredErrorFunc schannel = NULL;
     void *data = NULL;
+    int res;
 
     if (ctxt != NULL) {
         ctxt->nberrors++;
@@ -252,29 +251,70 @@ xmlSchematronPErr(xmlSchematronParserCtxtPtr ctxt, xmlNodePtr node, int error,
         data = ctxt->userData;
         schannel = ctxt->serror;
     }
-    __xmlRaiseError(schannel, channel, data, ctxt, node, XML_FROM_SCHEMASP,
-                    error, XML_ERR_ERROR, NULL, 0,
-                    (const char *) str1, (const char *) str2, NULL, 0, 0,
-                    msg, str1, str2);
+
+    if ((channel == NULL) && (schannel == NULL)) {
+        channel = xmlGenericError;
+        data = xmlGenericErrorContext;
+    }
+
+    res = xmlRaiseError(schannel, channel, data, ctxt, node,
+                        XML_FROM_SCHEMASP, error, XML_ERR_ERROR, NULL, 0,
+                        (const char *) str1, (const char *) str2, NULL, 0, 0,
+                        msg, str1, str2);
+    if (res < 0)
+        xmlSchematronPErrMemory(ctxt);
 }
 
 /**
- * xmlSchematronVTypeErrMemory:
- * @node: a context node
- * @extra:  extra informations
- *
  * Handle an out of memory condition
+ *
+ * @param ctxt  validation context
  */
 static void
-xmlSchematronVErrMemory(xmlSchematronValidCtxtPtr ctxt,
-                        const char *extra, xmlNodePtr node)
+xmlSchematronVErrMemory(xmlSchematronValidCtxtPtr ctxt)
 {
     if (ctxt != NULL) {
         ctxt->nberrors++;
         ctxt->err = XML_SCHEMAV_INTERNAL;
     }
-    __xmlSimpleError(XML_FROM_SCHEMASV, XML_ERR_NO_MEMORY, node, NULL,
-                     extra);
+    xmlRaiseMemoryError(NULL, NULL, NULL, XML_FROM_SCHEMASV, NULL);
+}
+
+/**
+ * Handle a validation error
+ *
+ * @param ctxt  validation context
+ * @param error  the error code
+ * @param msg  the error message
+ * @param str1  extra data
+ */
+static void LIBXML_ATTR_FORMAT(3,0)
+xmlSchematronVErr(xmlSchematronValidCtxtPtr ctxt, int error,
+                  const char *msg, const xmlChar * str1)
+{
+    xmlGenericErrorFunc channel = NULL;
+    xmlStructuredErrorFunc schannel = NULL;
+    void *data = NULL;
+    int res;
+
+    if (ctxt != NULL) {
+        ctxt->nberrors++;
+        channel = ctxt->error;
+        data = ctxt->userData;
+        schannel = ctxt->serror;
+    }
+
+    if ((channel == NULL) && (schannel == NULL)) {
+        channel = xmlGenericError;
+        data = xmlGenericErrorContext;
+    }
+
+    res = xmlRaiseError(schannel, channel, data, ctxt, NULL,
+                        XML_FROM_SCHEMASV, error, XML_ERR_ERROR, NULL, 0,
+                        (const char *) str1, NULL, NULL, 0, 0,
+                        msg, str1);
+    if (res < 0)
+        xmlSchematronVErrMemory(ctxt);
 }
 
 /************************************************************************
@@ -284,17 +324,15 @@ xmlSchematronVErrMemory(xmlSchematronValidCtxtPtr ctxt,
  ************************************************************************/
 
 /**
- * xmlSchematronAddTest:
- * @ctxt: the schema parsing context
- * @type:  the type of test
- * @rule:  the parent rule
- * @node:  the node hosting the test
- * @test: the associated test
- * @report: the associated report string
- *
  * Add a test to a schematron
  *
- * Returns the new pointer or NULL in case of error
+ * @param ctxt  the schema parsing context
+ * @param type  the type of test
+ * @param rule  the parent rule
+ * @param node  the node hosting the test
+ * @param test  the associated test
+ * @param report  the associated report string
+ * @returns the new pointer or NULL in case of error
  */
 static xmlSchematronTestPtr
 xmlSchematronAddTest(xmlSchematronParserCtxtPtr ctxt,
@@ -323,7 +361,8 @@ xmlSchematronAddTest(xmlSchematronParserCtxtPtr ctxt,
 
     ret = (xmlSchematronTestPtr) xmlMalloc(sizeof(xmlSchematronTest));
     if (ret == NULL) {
-        xmlSchematronPErrMemory(ctxt, "allocating schema test", node);
+        xmlSchematronPErrMemory(ctxt);
+        xmlXPathFreeCompExpr(comp);
         return (NULL);
     }
     memset(ret, 0, sizeof(xmlSchematronTest));
@@ -346,10 +385,9 @@ xmlSchematronAddTest(xmlSchematronParserCtxtPtr ctxt,
 }
 
 /**
- * xmlSchematronFreeTests:
- * @tests:  a list of tests
- *
  * Free a list of tests.
+ *
+ * @param tests  a list of tests
  */
 static void
 xmlSchematronFreeTests(xmlSchematronTestPtr tests) {
@@ -369,16 +407,35 @@ xmlSchematronFreeTests(xmlSchematronTestPtr tests) {
 }
 
 /**
- * xmlSchematronAddRule:
- * @ctxt: the schema parsing context
- * @schema:  a schema structure
- * @node:  the node hosting the rule
- * @context: the associated context string
- * @report: the associated report string
+ * Free a list of let variables.
  *
+ * @param lets  a list of let variables
+ */
+static void
+xmlSchematronFreeLets(xmlSchematronLetPtr lets) {
+    xmlSchematronLetPtr next;
+
+    while (lets != NULL) {
+        next = lets->next;
+        if (lets->name != NULL)
+            xmlFree(lets->name);
+        if (lets->comp != NULL)
+            xmlXPathFreeCompExpr(lets->comp);
+        xmlFree(lets);
+        lets = next;
+    }
+}
+
+/**
  * Add a rule to a schematron
  *
- * Returns the new pointer or NULL in case of error
+ * @param ctxt  the schema parsing context
+ * @param schema  a schema structure
+ * @param pat  a pattern
+ * @param node  the node hosting the rule
+ * @param context  the associated context string
+ * @param report  the associated report string
+ * @returns the new pointer or NULL in case of error
  */
 static xmlSchematronRulePtr
 xmlSchematronAddRule(xmlSchematronParserCtxtPtr ctxt, xmlSchematronPtr schema,
@@ -406,7 +463,7 @@ xmlSchematronAddRule(xmlSchematronParserCtxtPtr ctxt, xmlSchematronPtr schema,
 
     ret = (xmlSchematronRulePtr) xmlMalloc(sizeof(xmlSchematronRule));
     if (ret == NULL) {
-        xmlSchematronPErrMemory(ctxt, "allocating schema rule", node);
+        xmlSchematronPErrMemory(ctxt);
         return (NULL);
     }
     memset(ret, 0, sizeof(xmlSchematronRule));
@@ -415,6 +472,7 @@ xmlSchematronAddRule(xmlSchematronParserCtxtPtr ctxt, xmlSchematronPtr schema,
     ret->pattern = pattern;
     ret->report = report;
     ret->next = NULL;
+    ret->lets = NULL;
     if (schema->rules == NULL) {
         schema->rules = ret;
     } else {
@@ -438,10 +496,9 @@ xmlSchematronAddRule(xmlSchematronParserCtxtPtr ctxt, xmlSchematronPtr schema,
 }
 
 /**
- * xmlSchematronFreeRules:
- * @rules:  a list of rules
- *
  * Free a list of rules.
+ *
+ * @param rules  a list of rules
  */
 static void
 xmlSchematronFreeRules(xmlSchematronRulePtr rules) {
@@ -457,21 +514,21 @@ xmlSchematronFreeRules(xmlSchematronRulePtr rules) {
             xmlFreePattern(rules->pattern);
         if (rules->report != NULL)
             xmlFree(rules->report);
+        if (rules->lets != NULL)
+            xmlSchematronFreeLets(rules->lets);
         xmlFree(rules);
         rules = next;
     }
 }
 
 /**
- * xmlSchematronAddPattern:
- * @ctxt: the schema parsing context
- * @schema:  a schema structure
- * @node:  the node hosting the pattern
- * @id: the id or name of the pattern
- *
  * Add a pattern to a schematron
  *
- * Returns the new pointer or NULL in case of error
+ * @param ctxt  the schema parsing context
+ * @param schema  a schema structure
+ * @param node  the node hosting the pattern
+ * @param name  the name of the pattern
+ * @returns the new pointer or NULL in case of error
  */
 static xmlSchematronPatternPtr
 xmlSchematronAddPattern(xmlSchematronParserCtxtPtr ctxt,
@@ -484,7 +541,7 @@ xmlSchematronAddPattern(xmlSchematronParserCtxtPtr ctxt,
 
     ret = (xmlSchematronPatternPtr) xmlMalloc(sizeof(xmlSchematronPattern));
     if (ret == NULL) {
-        xmlSchematronPErrMemory(ctxt, "allocating schema pattern", node);
+        xmlSchematronPErrMemory(ctxt);
         return (NULL);
     }
     memset(ret, 0, sizeof(xmlSchematronPattern));
@@ -503,10 +560,9 @@ xmlSchematronAddPattern(xmlSchematronParserCtxtPtr ctxt,
 }
 
 /**
- * xmlSchematronFreePatterns:
- * @patterns:  a list of patterns
- *
  * Free a list of patterns.
+ *
+ * @param patterns  a list of patterns
  */
 static void
 xmlSchematronFreePatterns(xmlSchematronPatternPtr patterns) {
@@ -522,12 +578,10 @@ xmlSchematronFreePatterns(xmlSchematronPatternPtr patterns) {
 }
 
 /**
- * xmlSchematronNewSchematron:
- * @ctxt:  a schema validation context
- *
  * Allocate a new Schematron structure.
  *
- * Returns the newly allocated structure or NULL in case or error
+ * @param ctxt  a schema validation context
+ * @returns the newly allocated structure or NULL in case or error
  */
 static xmlSchematronPtr
 xmlSchematronNewSchematron(xmlSchematronParserCtxtPtr ctxt)
@@ -536,7 +590,7 @@ xmlSchematronNewSchematron(xmlSchematronParserCtxtPtr ctxt)
 
     ret = (xmlSchematronPtr) xmlMalloc(sizeof(xmlSchematron));
     if (ret == NULL) {
-        xmlSchematronPErrMemory(ctxt, "allocating schema", NULL);
+        xmlSchematronPErrMemory(ctxt);
         return (NULL);
     }
     memset(ret, 0, sizeof(xmlSchematron));
@@ -547,13 +601,12 @@ xmlSchematronNewSchematron(xmlSchematronParserCtxtPtr ctxt)
 }
 
 /**
- * xmlSchematronFree:
- * @schema:  a schema structure
- *
  * Deallocate a Schematron structure.
+ *
+ * @param schema  a schema structure
  */
 void
-xmlSchematronFree(xmlSchematronPtr schema)
+xmlSchematronFree(xmlSchematron *schema)
 {
     if (schema == NULL)
         return;
@@ -563,7 +616,7 @@ xmlSchematronFree(xmlSchematronPtr schema)
 
     if (schema->namespaces != NULL)
         xmlFree((char **) schema->namespaces);
-    
+
     xmlSchematronFreeRules(schema->rules);
     xmlSchematronFreePatterns(schema->patterns);
     xmlDictFree(schema->dict);
@@ -571,15 +624,13 @@ xmlSchematronFree(xmlSchematronPtr schema)
 }
 
 /**
- * xmlSchematronNewParserCtxt:
- * @URL:  the location of the schema
- *
  * Create an XML Schematrons parse context for that file/resource expected
  * to contain an XML Schematrons file.
  *
- * Returns the parser context or NULL in case of error
+ * @param URL  the location of the schema
+ * @returns the parser context or NULL in case of error
  */
-xmlSchematronParserCtxtPtr
+xmlSchematronParserCtxt *
 xmlSchematronNewParserCtxt(const char *URL)
 {
     xmlSchematronParserCtxtPtr ret;
@@ -591,8 +642,7 @@ xmlSchematronNewParserCtxt(const char *URL)
         (xmlSchematronParserCtxtPtr)
         xmlMalloc(sizeof(xmlSchematronParserCtxt));
     if (ret == NULL) {
-        xmlSchematronPErrMemory(NULL, "allocating schema parser context",
-                                NULL);
+        xmlSchematronPErrMemory(NULL);
         return (NULL);
     }
     memset(ret, 0, sizeof(xmlSchematronParserCtxt));
@@ -602,8 +652,7 @@ xmlSchematronNewParserCtxt(const char *URL)
     ret->includes = NULL;
     ret->xctxt = xmlXPathNewContext(NULL);
     if (ret->xctxt == NULL) {
-        xmlSchematronPErrMemory(NULL, "allocating schema parser XPath context",
-                                NULL);
+        xmlSchematronPErrMemory(NULL);
         xmlSchematronFreeParserCtxt(ret);
         return (NULL);
     }
@@ -612,16 +661,14 @@ xmlSchematronNewParserCtxt(const char *URL)
 }
 
 /**
- * xmlSchematronNewMemParserCtxt:
- * @buffer:  a pointer to a char array containing the schemas
- * @size:  the size of the array
- *
  * Create an XML Schematrons parse context for that memory buffer expected
  * to contain an XML Schematrons file.
  *
- * Returns the parser context or NULL in case of error
+ * @param buffer  a pointer to a char array containing the schemas
+ * @param size  the size of the array
+ * @returns the parser context or NULL in case of error
  */
-xmlSchematronParserCtxtPtr
+xmlSchematronParserCtxt *
 xmlSchematronNewMemParserCtxt(const char *buffer, int size)
 {
     xmlSchematronParserCtxtPtr ret;
@@ -633,8 +680,7 @@ xmlSchematronNewMemParserCtxt(const char *buffer, int size)
         (xmlSchematronParserCtxtPtr)
         xmlMalloc(sizeof(xmlSchematronParserCtxt));
     if (ret == NULL) {
-        xmlSchematronPErrMemory(NULL, "allocating schema parser context",
-                                NULL);
+        xmlSchematronPErrMemory(NULL);
         return (NULL);
     }
     memset(ret, 0, sizeof(xmlSchematronParserCtxt));
@@ -643,8 +689,7 @@ xmlSchematronNewMemParserCtxt(const char *buffer, int size)
     ret->dict = xmlDictCreate();
     ret->xctxt = xmlXPathNewContext(NULL);
     if (ret->xctxt == NULL) {
-        xmlSchematronPErrMemory(NULL, "allocating schema parser XPath context",
-                                NULL);
+        xmlSchematronPErrMemory(NULL);
         xmlSchematronFreeParserCtxt(ret);
         return (NULL);
     }
@@ -652,16 +697,14 @@ xmlSchematronNewMemParserCtxt(const char *buffer, int size)
 }
 
 /**
- * xmlSchematronNewDocParserCtxt:
- * @doc:  a preparsed document tree
- *
  * Create an XML Schematrons parse context for that document.
  * NB. The document may be modified during the parsing process.
  *
- * Returns the parser context or NULL in case of error
+ * @param doc  a preparsed document tree
+ * @returns the parser context or NULL in case of error
  */
-xmlSchematronParserCtxtPtr
-xmlSchematronNewDocParserCtxt(xmlDocPtr doc)
+xmlSchematronParserCtxt *
+xmlSchematronNewDocParserCtxt(xmlDoc *doc)
 {
     xmlSchematronParserCtxtPtr ret;
 
@@ -672,8 +715,7 @@ xmlSchematronNewDocParserCtxt(xmlDocPtr doc)
         (xmlSchematronParserCtxtPtr)
         xmlMalloc(sizeof(xmlSchematronParserCtxt));
     if (ret == NULL) {
-        xmlSchematronPErrMemory(NULL, "allocating schema parser context",
-                                NULL);
+        xmlSchematronPErrMemory(NULL);
         return (NULL);
     }
     memset(ret, 0, sizeof(xmlSchematronParserCtxt));
@@ -683,8 +725,7 @@ xmlSchematronNewDocParserCtxt(xmlDocPtr doc)
     ret->preserve = 1;
     ret->xctxt = xmlXPathNewContext(doc);
     if (ret->xctxt == NULL) {
-        xmlSchematronPErrMemory(NULL, "allocating schema parser XPath context",
-                                NULL);
+        xmlSchematronPErrMemory(NULL);
         xmlSchematronFreeParserCtxt(ret);
         return (NULL);
     }
@@ -693,13 +734,12 @@ xmlSchematronNewDocParserCtxt(xmlDocPtr doc)
 }
 
 /**
- * xmlSchematronFreeParserCtxt:
- * @ctxt:  the schema parser context
- *
  * Free the resources associated to the schema parser context
+ *
+ * @param ctxt  the schema parser context
  */
 void
-xmlSchematronFreeParserCtxt(xmlSchematronParserCtxtPtr ctxt)
+xmlSchematronFreeParserCtxt(xmlSchematronParserCtxt *ctxt)
 {
     if (ctxt == NULL)
         return;
@@ -716,12 +756,11 @@ xmlSchematronFreeParserCtxt(xmlSchematronParserCtxtPtr ctxt)
 
 #if 0
 /**
- * xmlSchematronPushInclude:
- * @ctxt:  the schema parser context
- * @doc:  the included document
- * @cur:  the current include node
- *
  * Add an included document
+ *
+ * @param ctxt  the schema parser context
+ * @param doc  the included document
+ * @param cur  the current include node
  */
 static void
 xmlSchematronPushInclude(xmlSchematronParserCtxtPtr ctxt,
@@ -732,38 +771,32 @@ xmlSchematronPushInclude(xmlSchematronParserCtxtPtr ctxt,
         ctxt->includes = (xmlNodePtr *)
             xmlMalloc(ctxt->maxIncludes * 2 * sizeof(xmlNodePtr));
         if (ctxt->includes == NULL) {
-            xmlSchematronPErrMemory(NULL, "allocating parser includes",
-                                    NULL);
+            xmlSchematronPErrMemory(NULL);
             return;
         }
         ctxt->nbIncludes = 0;
     } else if (ctxt->nbIncludes + 2 >= ctxt->maxIncludes) {
         xmlNodePtr *tmp;
 
-        tmp = (xmlNodePtr *)
-            xmlRealloc(ctxt->includes, ctxt->maxIncludes * 4 *
-                       sizeof(xmlNodePtr));
+        tmp = (xmlNodePtr *) xmlGrowArray(ctxt->includes,
+                2 * sizeof(xmlNodePtr), &ctxt->maxIncludes,
+                10, XML_MAX_ITEMS);
         if (tmp == NULL) {
-            xmlSchematronPErrMemory(NULL, "allocating parser includes",
-                                    NULL);
+            xmlSchematronPErrMemory(NULL);
             return;
         }
         ctxt->includes = tmp;
-        ctxt->maxIncludes *= 2;
     }
     ctxt->includes[2 * ctxt->nbIncludes] = cur;
     ctxt->includes[2 * ctxt->nbIncludes + 1] = (xmlNodePtr) doc;
     ctxt->nbIncludes++;
 }
-#endif
 
 /**
- * xmlSchematronPopInclude:
- * @ctxt:  the schema parser context
- *
  * Pop an include level. The included document is being freed
  *
- * Returns the node immediately following the include or NULL if the
+ * @param ctxt  the schema parser context
+ * @returns the node immediately following the include or NULL if the
  *         include list was empty.
  */
 static xmlNodePtr
@@ -784,14 +817,14 @@ xmlSchematronPopInclude(xmlSchematronParserCtxtPtr ctxt)
         return(xmlSchematronPopInclude(ctxt));
     return(ret);
 }
+#endif
 
 /**
- * xmlSchematronAddNamespace:
- * @ctxt:  the schema parser context
- * @prefix:  the namespace prefix
- * @ns:  the namespace name
- *
  * Add a namespace definition in the context
+ *
+ * @param ctxt  the schema parser context
+ * @param prefix  the namespace prefix
+ * @param ns  the namespace name
  */
 static void
 xmlSchematronAddNamespace(xmlSchematronParserCtxtPtr ctxt,
@@ -802,28 +835,25 @@ xmlSchematronAddNamespace(xmlSchematronParserCtxtPtr ctxt,
         ctxt->namespaces = (const xmlChar **)
             xmlMalloc(ctxt->maxNamespaces * 2 * sizeof(const xmlChar *));
         if (ctxt->namespaces == NULL) {
-            xmlSchematronPErrMemory(NULL, "allocating parser namespaces",
-                                    NULL);
+            xmlSchematronPErrMemory(NULL);
             return;
         }
         ctxt->nbNamespaces = 0;
     } else if (ctxt->nbNamespaces + 2 >= ctxt->maxNamespaces) {
         const xmlChar **tmp;
 
-        tmp = (const xmlChar **)
-            xmlRealloc((xmlChar **) ctxt->namespaces, ctxt->maxNamespaces * 4 *
-                       sizeof(const xmlChar *));
+        tmp = (const xmlChar **) xmlGrowArray((xmlChar **) ctxt->namespaces,
+                2 * sizeof(const xmlChar *), &ctxt->maxNamespaces,
+                10, XML_MAX_ITEMS);
         if (tmp == NULL) {
-            xmlSchematronPErrMemory(NULL, "allocating parser namespaces",
-                                    NULL);
+            xmlSchematronPErrMemory(NULL);
             return;
         }
         ctxt->namespaces = tmp;
-        ctxt->maxNamespaces *= 2;
     }
-    ctxt->namespaces[2 * ctxt->nbNamespaces] = 
+    ctxt->namespaces[2 * ctxt->nbNamespaces] =
         xmlDictLookup(ctxt->dict, ns, -1);
-    ctxt->namespaces[2 * ctxt->nbNamespaces + 1] = 
+    ctxt->namespaces[2 * ctxt->nbNamespaces + 1] =
         xmlDictLookup(ctxt->dict, prefix, -1);
     ctxt->nbNamespaces++;
     ctxt->namespaces[2 * ctxt->nbNamespaces] = NULL;
@@ -832,11 +862,60 @@ xmlSchematronAddNamespace(xmlSchematronParserCtxtPtr ctxt,
 }
 
 /**
- * xmlSchematronParseRule:
- * @ctxt:  a schema validation context
- * @rule:  the rule node
+ * Format the message content of the assert or report test
  *
+ * @param ctxt  the schema parser context
+ * @param con  the assert or report node
+ */
+static void
+xmlSchematronParseTestReportMsg(xmlSchematronParserCtxtPtr ctxt, xmlNodePtr con)
+{
+    xmlNodePtr child;
+    xmlXPathCompExprPtr comp;
+
+    child = con->children;
+    while (child != NULL) {
+        if ((child->type == XML_TEXT_NODE) ||
+            (child->type == XML_CDATA_SECTION_NODE))
+            /* Do Nothing */
+            {}
+        else if (IS_SCHEMATRON(child, "name")) {
+            /* Do Nothing */
+        } else if (IS_SCHEMATRON(child, "value-of")) {
+            xmlChar *select;
+
+            select = xmlGetNoNsProp(child, BAD_CAST "select");
+
+            if (select == NULL) {
+                xmlSchematronPErr(ctxt, child,
+                                  XML_SCHEMAV_ATTRINVALID,
+                                  "value-of has no select attribute",
+                                  NULL, NULL);
+            } else {
+                /*
+                 * try first to compile the test expression
+                 */
+                comp = xmlXPathCtxtCompile(ctxt->xctxt, select);
+                if (comp == NULL) {
+                    xmlSchematronPErr(ctxt, child,
+                                      XML_SCHEMAV_ATTRINVALID,
+                                      "Failed to compile select expression %s",
+                                      select, NULL);
+                }
+                xmlXPathFreeCompExpr(comp);
+            }
+            xmlFree(select);
+        }
+        child = child->next;
+    }
+}
+
+/**
  * parse a rule element
+ *
+ * @param ctxt  a schema validation context
+ * @param pattern  a pattern
+ * @param rule  the rule node
  */
 static void
 xmlSchematronParseRule(xmlSchematronParserCtxtPtr ctxt,
@@ -848,6 +927,8 @@ xmlSchematronParseRule(xmlSchematronParserCtxtPtr ctxt,
     xmlChar *test;
     xmlChar *context;
     xmlChar *report;
+    xmlChar *name;
+    xmlChar *value;
     xmlSchematronRulePtr ruleptr;
     xmlSchematronTestPtr testptr;
 
@@ -879,7 +960,74 @@ xmlSchematronParseRule(xmlSchematronParserCtxtPtr ctxt,
     cur = rule->children;
     NEXT_SCHEMATRON(cur);
     while (cur != NULL) {
-        if (IS_SCHEMATRON(cur, "assert")) {
+        if (IS_SCHEMATRON(cur, "let")) {
+            xmlXPathCompExprPtr var_comp;
+            xmlSchematronLetPtr let;
+
+            name = xmlGetNoNsProp(cur, BAD_CAST "name");
+            if (name == NULL) {
+                xmlSchematronPErr(ctxt, cur,
+                                  XML_SCHEMAP_NOROOT,
+                                  "let has no name attribute",
+                                  NULL, NULL);
+                return;
+            } else if (name[0] == 0) {
+                xmlSchematronPErr(ctxt, cur,
+                                  XML_SCHEMAP_NOROOT,
+                                  "let has an empty name attribute",
+                                  NULL, NULL);
+                xmlFree(name);
+                return;
+            }
+            value = xmlGetNoNsProp(cur, BAD_CAST "value");
+            if (value == NULL) {
+                xmlSchematronPErr(ctxt, cur,
+                                  XML_SCHEMAP_NOROOT,
+                                  "let has no value attribute",
+                                  NULL, NULL);
+                xmlFree(name);
+                return;
+            } else if (value[0] == 0) {
+                xmlSchematronPErr(ctxt, cur,
+                                  XML_SCHEMAP_NOROOT,
+                                  "let has an empty value attribute",
+                                  NULL, NULL);
+                xmlFree(name);
+                xmlFree(value);
+                return;
+            }
+
+            var_comp = xmlXPathCtxtCompile(ctxt->xctxt, value);
+            if (var_comp == NULL) {
+                xmlSchematronPErr(ctxt, cur,
+                                  XML_SCHEMAP_NOROOT,
+                                  "Failed to compile let expression %s",
+                                  value, NULL);
+                xmlFree(name);
+                xmlFree(value);
+                return;
+            }
+
+            let = (xmlSchematronLetPtr) xmlMalloc(sizeof(xmlSchematronLet));
+            if (let == NULL) {
+                xmlSchematronPErrMemory(ctxt);
+                xmlFree(name);
+                xmlFree(value);
+                xmlXPathFreeCompExpr(var_comp);
+                return;
+            }
+            let->name = name;
+            let->comp = var_comp;
+            let->next = NULL;
+
+            /* add new let variable to the beginning of the list */
+            if (ruleptr->lets != NULL) {
+                let->next = ruleptr->lets;
+            }
+            ruleptr->lets = let;
+
+            xmlFree(value);
+        } else if (IS_SCHEMATRON(cur, "assert")) {
             nbChecks++;
             test = xmlGetNoNsProp(cur, BAD_CAST "test");
             if (test == NULL) {
@@ -894,13 +1042,15 @@ xmlSchematronParseRule(xmlSchematronParserCtxtPtr ctxt,
                     NULL, NULL);
                 xmlFree(test);
             } else {
-                /* TODO will need dynamic processing instead */
+                xmlSchematronParseTestReportMsg(ctxt, cur);
                 report = xmlNodeGetContent(cur);
 
                 testptr = xmlSchematronAddTest(ctxt, XML_SCHEMATRON_ASSERT,
                                                ruleptr, cur, test, report);
-                if (testptr == NULL)
+                if (testptr == NULL) {
                     xmlFree(test);
+                    xmlFree(report);
+                }
             }
         } else if (IS_SCHEMATRON(cur, "report")) {
             nbChecks++;
@@ -917,13 +1067,15 @@ xmlSchematronParseRule(xmlSchematronParserCtxtPtr ctxt,
                     NULL, NULL);
                 xmlFree(test);
             } else {
-                /* TODO will need dynamic processing instead */
+                xmlSchematronParseTestReportMsg(ctxt, cur);
                 report = xmlNodeGetContent(cur);
 
                 testptr = xmlSchematronAddTest(ctxt, XML_SCHEMATRON_REPORT,
                                                ruleptr, cur, test, report);
-                if (testptr == NULL)
+                if (testptr == NULL) {
                     xmlFree(test);
+                    xmlFree(report);
+                }
             }
         } else {
             xmlSchematronPErr(ctxt, cur,
@@ -942,11 +1094,10 @@ xmlSchematronParseRule(xmlSchematronParserCtxtPtr ctxt,
 }
 
 /**
- * xmlSchematronParsePattern:
- * @ctxt:  a schema validation context
- * @pat:  the pattern node
- *
  * parse a pattern element
+ *
+ * @param ctxt  a schema validation context
+ * @param pat  the pattern node
  */
 static void
 xmlSchematronParsePattern(xmlSchematronParserCtxtPtr ctxt, xmlNodePtr pat)
@@ -991,13 +1142,11 @@ xmlSchematronParsePattern(xmlSchematronParserCtxtPtr ctxt, xmlNodePtr pat)
 
 #if 0
 /**
- * xmlSchematronLoadInclude:
- * @ctxt:  a schema validation context
- * @cur:  the include element
- *
  * Load the include document, Push the current pointer
  *
- * Returns the updated node pointer
+ * @param ctxt  a schema validation context
+ * @param cur  the include element
+ * @returns the updated node pointer
  */
 static xmlNodePtr
 xmlSchematronLoadInclude(xmlSchematronParserCtxtPtr ctxt, xmlNodePtr cur)
@@ -1057,17 +1206,15 @@ done:
 #endif
 
 /**
- * xmlSchematronParse:
- * @ctxt:  a schema validation context
- *
  * parse a schema definition resource and build an internal
- * XML Shema struture which can be used to validate instances.
+ * XML Schema structure which can be used to validate instances.
  *
- * Returns the internal XML Schematron structure built from the resource or
+ * @param ctxt  a schema validation context
+ * @returns the internal XML Schematron structure built from the resource or
  *         NULL in case of error
  */
-xmlSchematronPtr
-xmlSchematronParse(xmlSchematronParserCtxtPtr ctxt)
+xmlSchematron *
+xmlSchematronParse(xmlSchematronParserCtxt *ctxt)
 {
     xmlSchematronPtr ret = NULL;
     xmlDocPtr doc;
@@ -1204,6 +1351,9 @@ xmlSchematronParse(xmlSchematronParserCtxtPtr ctxt)
     }
     /* the original document must be kept for reporting */
     ret->doc = doc;
+    if (preserve) {
+            ret->preserve = 1;
+    }
     preserve = 1;
 
 exit:
@@ -1229,61 +1379,47 @@ exit:
  *                                                                      *
  ************************************************************************/
 
-static xmlNodePtr
+static xmlXPathObjectPtr
 xmlSchematronGetNode(xmlSchematronValidCtxtPtr ctxt,
                      xmlNodePtr cur, const xmlChar *xpath) {
-    xmlNodePtr node = NULL;
-    xmlXPathObjectPtr ret;
-
     if ((ctxt == NULL) || (cur == NULL) || (xpath == NULL))
         return(NULL);
 
     ctxt->xctxt->doc = cur->doc;
     ctxt->xctxt->node = cur;
-    ret = xmlXPathEval(xpath, ctxt->xctxt);
-    if (ret == NULL)
-        return(NULL);
-
-    if ((ret->type == XPATH_NODESET) &&
-        (ret->nodesetval != NULL) && (ret->nodesetval->nodeNr > 0))
-        node = ret->nodesetval->nodeTab[0];
-
-    xmlXPathFreeObject(ret);
-    return(node);
+    return(xmlXPathEval(xpath, ctxt->xctxt));
 }
 
 /**
- * xmlSchematronReportOutput:
- * @ctxt: the validation context
- * @cur: the current node tested
- * @msg: the message output
- *
  * Output part of the report to whatever channel the user selected
+ *
+ * @param ctxt  the validation context
+ * @param cur  the current node tested
+ * @param msg  the message output
  */
 static void
 xmlSchematronReportOutput(xmlSchematronValidCtxtPtr ctxt ATTRIBUTE_UNUSED,
                           xmlNodePtr cur ATTRIBUTE_UNUSED,
                           const char *msg) {
     /* TODO */
-    fprintf(stderr, "%s", msg);
+    xmlPrintErrorMessage("%s", msg);
 }
 
 /**
- * xmlSchematronFormatReport:
- * @ctxt:  the validation context
- * @test: the test node
- * @cur: the current node tested
- *
  * Build the string being reported to the user.
  *
- * Returns a report string or NULL in case of error. The string needs
+ * @param ctxt  the validation context
+ * @param test  the test node
+ * @param cur  the current node tested
+ * @returns a report string or NULL in case of error. The string needs
  *         to be deallocated by the caller
  */
 static xmlChar *
-xmlSchematronFormatReport(xmlSchematronValidCtxtPtr ctxt, 
+xmlSchematronFormatReport(xmlSchematronValidCtxtPtr ctxt,
                           xmlNodePtr test, xmlNodePtr cur) {
     xmlChar *ret = NULL;
     xmlNodePtr child, node;
+    xmlXPathCompExprPtr comp;
 
     if ((test == NULL) || (cur == NULL))
         return(ret);
@@ -1294,25 +1430,95 @@ xmlSchematronFormatReport(xmlSchematronValidCtxtPtr ctxt,
             (child->type == XML_CDATA_SECTION_NODE))
             ret = xmlStrcat(ret, child->content);
         else if (IS_SCHEMATRON(child, "name")) {
+            xmlXPathObject *obj = NULL;
             xmlChar *path;
 
             path = xmlGetNoNsProp(child, BAD_CAST "path");
 
             node = cur;
             if (path != NULL) {
-                node = xmlSchematronGetNode(ctxt, cur, path);
-                if (node == NULL)
-                    node = cur;
+                obj = xmlSchematronGetNode(ctxt, cur, path);
+                if ((obj != NULL) &&
+                    (obj->type == XPATH_NODESET) &&
+                    (obj->nodesetval != NULL) &&
+                    (obj->nodesetval->nodeNr > 0))
+                    node = obj->nodesetval->nodeTab[0];
                 xmlFree(path);
             }
 
-            if ((node->ns == NULL) || (node->ns->prefix == NULL)) 
-                ret = xmlStrcat(ret, node->name);
-            else {
-                ret = xmlStrcat(ret, node->ns->prefix);
-                ret = xmlStrcat(ret, BAD_CAST ":");
-                ret = xmlStrcat(ret, node->name);
+            switch (node->type) {
+                case XML_ELEMENT_NODE:
+                case XML_ATTRIBUTE_NODE:
+                    if ((node->ns == NULL) || (node->ns->prefix == NULL))
+                        ret = xmlStrcat(ret, node->name);
+                    else {
+                        ret = xmlStrcat(ret, node->ns->prefix);
+                        ret = xmlStrcat(ret, BAD_CAST ":");
+                        ret = xmlStrcat(ret, node->name);
+                    }
+                    break;
+
+                /* TODO: handle other node types */
+                default:
+                    break;
             }
+
+            xmlXPathFreeObject(obj);
+        } else if (IS_SCHEMATRON(child, "value-of")) {
+            xmlChar *select;
+            xmlXPathObjectPtr eval;
+
+            select = xmlGetNoNsProp(child, BAD_CAST "select");
+            comp = xmlXPathCtxtCompile(ctxt->xctxt, select);
+            eval = xmlXPathCompiledEval(comp, ctxt->xctxt);
+            if (eval == NULL) {
+                xmlXPathFreeCompExpr(comp);
+                xmlFree(select);
+                return ret;
+            }
+
+            switch (eval->type) {
+            case XPATH_NODESET: {
+                int indx;
+                xmlChar *spacer = BAD_CAST " ";
+
+                if (eval->nodesetval) {
+                    for (indx = 0; indx < eval->nodesetval->nodeNr; indx++) {
+                        if (indx > 0)
+                            ret = xmlStrcat(ret, spacer);
+                        ret = xmlStrcat(ret, eval->nodesetval->nodeTab[indx]->name);
+                    }
+                }
+                break;
+            }
+            case XPATH_BOOLEAN: {
+                const char *str = eval->boolval ? "True" : "False";
+                ret = xmlStrcat(ret, BAD_CAST str);
+                break;
+            }
+            case XPATH_NUMBER: {
+                xmlChar *buf;
+                int size;
+
+                size = snprintf(NULL, 0, "%0g", eval->floatval);
+                buf = (xmlChar *) xmlMalloc(size + 1);
+                if (buf != NULL) {
+                    snprintf((char *) buf, size + 1, "%0g", eval->floatval);
+                    ret = xmlStrcat(ret, buf);
+                    xmlFree(buf);
+                }
+                break;
+            }
+            case XPATH_STRING:
+                ret = xmlStrcat(ret, eval->stringval);
+                break;
+            default:
+                xmlSchematronVErr(ctxt, XML_ERR_INTERNAL_ERROR,
+                                  "Unsupported XPATH Type\n", NULL);
+            }
+            xmlXPathFreeObject(eval);
+            xmlXPathFreeCompExpr(comp);
+            xmlFree(select);
         } else {
             child = child->next;
             continue;
@@ -1347,18 +1553,18 @@ xmlSchematronFormatReport(xmlSchematronValidCtxtPtr ctxt,
 }
 
 /**
- * xmlSchematronReportSuccess:
- * @ctxt:  the validation context
- * @test: the compiled test
- * @cur: the current node tested
- * @success: boolean value for the result
- *
  * called from the validation engine when an assert or report test have
  * been done.
+ *
+ * @param ctxt  the validation context
+ * @param test  the compiled test
+ * @param cur  the current node tested
+ * @param pattern  a pattern
+ * @param success  boolean value for the result
  */
 static void
-xmlSchematronReportSuccess(xmlSchematronValidCtxtPtr ctxt, 
-                   xmlSchematronTestPtr test, xmlNodePtr cur, int success) {
+xmlSchematronReportSuccess(xmlSchematronValidCtxtPtr ctxt,
+                   xmlSchematronTestPtr test, xmlNodePtr cur, xmlSchematronPatternPtr pattern, int success) {
     if ((ctxt == NULL) || (cur == NULL) || (test == NULL))
         return;
     /* if quiet and not SVRL report only failures */
@@ -1367,15 +1573,15 @@ xmlSchematronReportSuccess(xmlSchematronValidCtxtPtr ctxt,
         (test->type == XML_SCHEMATRON_REPORT))
         return;
     if (ctxt->flags & XML_SCHEMATRON_OUT_XML) {
-        TODO
+        /* TODO */
     } else {
         xmlChar *path;
         char msg[1000];
         long line;
         const xmlChar *report = NULL;
 
-        if (((test->type == XML_SCHEMATRON_REPORT) & (!success)) ||
-            ((test->type == XML_SCHEMATRON_ASSERT) & (success)))
+        if (((test->type == XML_SCHEMATRON_REPORT) && (!success)) ||
+            ((test->type == XML_SCHEMATRON_ASSERT) && (success)))
             return;
         line = xmlGetLineNo(cur);
         path = xmlGetNodePath(cur);
@@ -1389,39 +1595,68 @@ xmlSchematronReportSuccess(xmlSchematronValidCtxtPtr ctxt,
             report = xmlSchematronFormatReport(ctxt, test->node, cur);
         if (report == NULL) {
             if (test->type == XML_SCHEMATRON_ASSERT) {
-                snprintf(msg, 999, "%s line %ld: node failed assert\n",
-                         (const char *) path, line);
+            report = xmlStrdup((const xmlChar *) "node failed assert");
             } else {
-                snprintf(msg, 999, "%s line %ld: node failed report\n",
-                         (const char *) path, line);
+            report = xmlStrdup((const xmlChar *) "node failed report");
             }
-        } else {
+            }
             snprintf(msg, 999, "%s line %ld: %s\n", (const char *) path,
                      line, (const char *) report);
-            xmlFree((char *) report);
+
+    if (ctxt->flags & XML_SCHEMATRON_OUT_ERROR) {
+        xmlStructuredErrorFunc schannel;
+        xmlGenericErrorFunc channel;
+        void *data;
+        int res;
+
+        schannel = ctxt->serror;
+        channel = ctxt->error;
+        data = ctxt->userData;
+
+        if ((channel == NULL) && (schannel == NULL)) {
+            channel = xmlGenericError;
+            data = xmlGenericErrorContext;
         }
+
+        res = xmlRaiseError(schannel, channel, data, NULL, cur,
+                            XML_FROM_SCHEMATRONV,
+                            (test->type == XML_SCHEMATRON_ASSERT) ?
+                                XML_SCHEMATRONV_ASSERT :
+                                XML_SCHEMATRONV_REPORT,
+                            XML_ERR_ERROR, NULL, line,
+                            (pattern == NULL) ?
+                                NULL :
+                                (const char *) pattern->name,
+                            (const char *) path, (const char *) report, 0, 0,
+                            "%s", msg);
+        if (res < 0)
+            xmlSchematronVErrMemory(ctxt);
+    } else {
         xmlSchematronReportOutput(ctxt, cur, &msg[0]);
+    }
+
+    xmlFree((char *) report);
+
         if ((path != NULL) && (path != (xmlChar *) cur->name))
             xmlFree(path);
     }
 }
 
 /**
- * xmlSchematronReportPattern:
- * @ctxt:  the validation context
- * @pattern: the current pattern
- *
  * called from the validation engine when starting to check a pattern
+ *
+ * @param ctxt  the validation context
+ * @param pattern  the current pattern
  */
 static void
-xmlSchematronReportPattern(xmlSchematronValidCtxtPtr ctxt, 
+xmlSchematronReportPattern(xmlSchematronValidCtxtPtr ctxt,
                            xmlSchematronPatternPtr pattern) {
     if ((ctxt == NULL) || (pattern == NULL))
         return;
-    if (ctxt->flags & XML_SCHEMATRON_OUT_QUIET)
+    if ((ctxt->flags & XML_SCHEMATRON_OUT_QUIET) || (ctxt->flags & XML_SCHEMATRON_OUT_ERROR)) /* Error gives pattern name as part of error */
         return;
     if (ctxt->flags & XML_SCHEMATRON_OUT_XML) {
-        TODO
+        /* TODO */
     } else {
         char msg[1000];
 
@@ -1440,24 +1675,43 @@ xmlSchematronReportPattern(xmlSchematronValidCtxtPtr ctxt,
  ************************************************************************/
 
 /**
- * xmlSchematronNewValidCtxt:
- * @schema:  a precompiled XML Schematrons
- * @options: a set of xmlSchematronValidOptions
+ * Set the structured error callback
  *
+ * @param ctxt  a Schematron validation context
+ * @param serror  the structured error function
+ * @param ctx  the functions context
+ */
+void
+xmlSchematronSetValidStructuredErrors(xmlSchematronValidCtxt *ctxt,
+                                      xmlStructuredErrorFunc serror, void *ctx)
+{
+    if (ctxt == NULL)
+        return;
+    ctxt->serror = serror;
+    ctxt->error = NULL;
+    ctxt->warning = NULL;
+    ctxt->userData = ctx;
+}
+
+/**
  * Create an XML Schematrons validation context based on the given schema.
  *
- * Returns the validation context or NULL in case of error
+ * @param schema  a precompiled XML Schematrons
+ * @param options  a set of xmlSchematronValidOptions
+ * @returns the validation context or NULL in case of error
  */
-xmlSchematronValidCtxtPtr
-xmlSchematronNewValidCtxt(xmlSchematronPtr schema, int options)
+xmlSchematronValidCtxt *
+xmlSchematronNewValidCtxt(xmlSchematron *schema, int options)
 {
     int i;
     xmlSchematronValidCtxtPtr ret;
 
+    if (schema == NULL)
+        return(NULL);
+
     ret = (xmlSchematronValidCtxtPtr) xmlMalloc(sizeof(xmlSchematronValidCtxt));
     if (ret == NULL) {
-        xmlSchematronVErrMemory(NULL, "allocating validation context",
-                                NULL);
+        xmlSchematronVErrMemory(NULL);
         return (NULL);
     }
     memset(ret, 0, sizeof(xmlSchematronValidCtxt));
@@ -1466,8 +1720,7 @@ xmlSchematronNewValidCtxt(xmlSchematronPtr schema, int options)
     ret->xctxt = xmlXPathNewContext(NULL);
     ret->flags = options;
     if (ret->xctxt == NULL) {
-        xmlSchematronPErrMemory(NULL, "allocating schema parser XPath context",
-                                NULL);
+        xmlSchematronPErrMemory(NULL);
         xmlSchematronFreeValidCtxt(ret);
         return (NULL);
     }
@@ -1482,13 +1735,12 @@ xmlSchematronNewValidCtxt(xmlSchematronPtr schema, int options)
 }
 
 /**
- * xmlSchematronFreeValidCtxt:
- * @ctxt:  the schema validation context
- *
  * Free the resources associated to the schema validation context
+ *
+ * @param ctxt  the schema validation context
  */
 void
-xmlSchematronFreeValidCtxt(xmlSchematronValidCtxtPtr ctxt)
+xmlSchematronFreeValidCtxt(xmlSchematronValidCtxt *ctxt)
 {
     if (ctxt == NULL)
         return;
@@ -1521,7 +1773,7 @@ xmlSchematronNextNode(xmlNodePtr cur) {
             (cur->type != XML_DTD_NODE))
             return(cur);
     }
-    
+
     do {
         cur = cur->parent;
         if (cur == NULL) break;
@@ -1535,19 +1787,18 @@ xmlSchematronNextNode(xmlNodePtr cur) {
 }
 
 /**
- * xmlSchematronRunTest:
- * @ctxt:  the schema validation context
- * @test:  the current test
- * @instance:  the document instace tree 
- * @cur:  the current node in the instance
- *
  * Validate a rule against a tree instance at a given position
  *
- * Returns 1 in case of success, 0 if error and -1 in case of internal error
+ * @param ctxt  the schema validation context
+ * @param test  the current test
+ * @param instance  the document instance tree
+ * @param cur  the current node in the instance
+ * @param pattern  a pattern
+ * @returns 1 in case of success, 0 if error and -1 in case of internal error
  */
 static int
 xmlSchematronRunTest(xmlSchematronValidCtxtPtr ctxt,
-     xmlSchematronTestPtr test, xmlDocPtr instance, xmlNodePtr cur)
+     xmlSchematronTestPtr test, xmlDocPtr instance, xmlNodePtr cur, xmlSchematronPatternPtr pattern)
 {
     xmlXPathObjectPtr ret;
     int failed;
@@ -1580,9 +1831,6 @@ xmlSchematronRunTest(xmlSchematronValidCtxtPtr ctxt,
                     failed = 1;
                 break;
             case XPATH_UNDEFINED:
-            case XPATH_POINT:
-            case XPATH_RANGE:
-            case XPATH_LOCATIONSET:
             case XPATH_USERS:
                 failed = 1;
                 break;
@@ -1594,23 +1842,83 @@ xmlSchematronRunTest(xmlSchematronValidCtxtPtr ctxt,
     else if ((!failed) && (test->type == XML_SCHEMATRON_REPORT))
         ctxt->nberrors++;
 
-    xmlSchematronReportSuccess(ctxt, test, cur, !failed);
+    xmlSchematronReportSuccess(ctxt, test, cur, pattern, !failed);
 
     return(!failed);
 }
 
 /**
- * xmlSchematronValidateDoc:
- * @ctxt:  the schema validation context
- * @instance:  the document instace tree 
+ * Registers a list of let variables to the current context of `cur`
  *
+ * @param vctxt  the schema validation context
+ * @param ctxt  an XPath context
+ * @param let  the list of let variables
+ * @param instance  the document instance tree
+ * @param cur  the current node
+ * @returns -1 in case of errors, otherwise 0
+ */
+static int
+xmlSchematronRegisterVariables(xmlSchematronValidCtxtPtr vctxt,
+                               xmlXPathContextPtr ctxt,
+                               xmlSchematronLetPtr let,
+                               xmlDocPtr instance, xmlNodePtr cur)
+{
+    xmlXPathObjectPtr let_eval;
+
+    ctxt->doc = instance;
+    ctxt->node = cur;
+    while (let != NULL) {
+        let_eval = xmlXPathCompiledEval(let->comp, ctxt);
+        if (let_eval == NULL) {
+            xmlSchematronVErr(vctxt, XML_ERR_INTERNAL_ERROR,
+                              "Evaluation of compiled expression failed\n",
+                              NULL);
+            return -1;
+        }
+        if(xmlXPathRegisterVariableNS(ctxt, let->name, NULL, let_eval)) {
+            xmlSchematronVErr(vctxt, XML_ERR_INTERNAL_ERROR,
+                              "Registering a let variable failed\n", NULL);
+            return -1;
+        }
+        let = let->next;
+    }
+    return 0;
+}
+
+/**
+ * Unregisters a list of let variables from the context
+ *
+ * @param vctxt  the schema validation context
+ * @param ctxt  an XPath context
+ * @param let  the list of let variables
+ * @returns -1 in case of errors, otherwise 0
+ */
+static int
+xmlSchematronUnregisterVariables(xmlSchematronValidCtxtPtr vctxt,
+                                 xmlXPathContextPtr ctxt,
+                                 xmlSchematronLetPtr let)
+{
+    while (let != NULL) {
+        if (xmlXPathRegisterVariableNS(ctxt, let->name, NULL, NULL)) {
+            xmlSchematronVErr(vctxt, XML_ERR_INTERNAL_ERROR,
+                              "Unregistering a let variable failed\n", NULL);
+            return -1;
+        }
+        let = let->next;
+    }
+    return 0;
+}
+
+/**
  * Validate a tree instance against the schematron
  *
- * Returns 0 in case of success, -1 in case of internal error
+ * @param ctxt  the schema validation context
+ * @param instance  the document instance tree
+ * @returns 0 in case of success, -1 in case of internal error
  *         and an error count otherwise.
  */
 int
-xmlSchematronValidateDoc(xmlSchematronValidCtxtPtr ctxt, xmlDocPtr instance)
+xmlSchematronValidateDoc(xmlSchematronValidCtxt *ctxt, xmlDoc *instance)
 {
     xmlNodePtr cur, root;
     xmlSchematronPatternPtr pattern;
@@ -1623,7 +1931,7 @@ xmlSchematronValidateDoc(xmlSchematronValidCtxtPtr ctxt, xmlDocPtr instance)
     ctxt->nberrors = 0;
     root = xmlDocGetRootElement(instance);
     if (root == NULL) {
-        TODO
+        /* TODO */
         ctxt->nberrors++;
         return(1);
     }
@@ -1639,14 +1947,24 @@ xmlSchematronValidateDoc(xmlSchematronValidCtxtPtr ctxt, xmlDocPtr instance)
             while (rule != NULL) {
                 if (xmlPatternMatch(rule->pattern, cur) == 1) {
                     test = rule->tests;
+
+                    if (xmlSchematronRegisterVariables(ctxt, ctxt->xctxt,
+                                rule->lets, instance, cur))
+                        return -1;
+
                     while (test != NULL) {
-                        xmlSchematronRunTest(ctxt, test, instance, cur);
+                        xmlSchematronRunTest(ctxt, test, instance, cur, (xmlSchematronPatternPtr)rule->pattern);
                         test = test->next;
                     }
+
+                    if (xmlSchematronUnregisterVariables(ctxt, ctxt->xctxt,
+                                rule->lets))
+                        return -1;
+
                 }
                 rule = rule->next;
             }
-            
+
             cur = xmlSchematronNextNode(cur);
         }
     } else {
@@ -1654,14 +1972,14 @@ xmlSchematronValidateDoc(xmlSchematronValidCtxtPtr ctxt, xmlDocPtr instance)
          * Process all contexts one at a time
          */
         pattern = ctxt->schema->patterns;
-        
+
         while (pattern != NULL) {
             xmlSchematronReportPattern(ctxt, pattern);
 
             /*
              * TODO convert the pattern rule to a direct XPath and
              * compute directly instead of using the pattern matching
-             * over the full document... 
+             * over the full document...
              * Check the exact semantic
              */
             cur = root;
@@ -1670,14 +1988,20 @@ xmlSchematronValidateDoc(xmlSchematronValidCtxtPtr ctxt, xmlDocPtr instance)
                 while (rule != NULL) {
                     if (xmlPatternMatch(rule->pattern, cur) == 1) {
                         test = rule->tests;
+                        xmlSchematronRegisterVariables(ctxt, ctxt->xctxt,
+                                rule->lets, instance, cur);
+
                         while (test != NULL) {
-                            xmlSchematronRunTest(ctxt, test, instance, cur);
+                            xmlSchematronRunTest(ctxt, test, instance, cur, pattern);
                             test = test->next;
                         }
+
+                        xmlSchematronUnregisterVariables(ctxt, ctxt->xctxt,
+                                rule->lets);
                     }
                     rule = rule->patnext;
                 }
-                
+
                 cur = xmlSchematronNextNode(cur);
             }
             pattern = pattern->next;
@@ -1686,49 +2010,4 @@ xmlSchematronValidateDoc(xmlSchematronValidCtxtPtr ctxt, xmlDocPtr instance)
     return(ctxt->nberrors);
 }
 
-#ifdef STANDALONE
-int
-main(void)
-{
-    int ret;
-    xmlDocPtr instance;
-    xmlSchematronParserCtxtPtr pctxt;
-    xmlSchematronValidCtxtPtr vctxt;
-    xmlSchematronPtr schema = NULL;
-
-    pctxt = xmlSchematronNewParserCtxt("tst.sct");
-    if (pctxt == NULL) {
-        fprintf(stderr, "failed to build schematron parser\n");
-    } else {
-        schema = xmlSchematronParse(pctxt);
-        if (schema == NULL) {
-            fprintf(stderr, "failed to compile schematron\n");
-        }
-        xmlSchematronFreeParserCtxt(pctxt);
-    }
-    instance = xmlReadFile("tst.sct", NULL,
-                           XML_PARSE_NOENT | XML_PARSE_NOCDATA);
-    if (instance == NULL) {
-        fprintf(stderr, "failed to parse instance\n");
-    }
-    if ((schema != NULL) && (instance != NULL)) {
-        vctxt = xmlSchematronNewValidCtxt(schema);
-        if (vctxt == NULL) {
-            fprintf(stderr, "failed to build schematron validator\n");
-        } else {
-            ret = xmlSchematronValidateDoc(vctxt, instance);
-            xmlSchematronFreeValidCtxt(vctxt);
-        }
-    }
-    xmlSchematronFree(schema);
-    xmlFreeDoc(instance);
-
-    xmlCleanupParser();
-    xmlMemoryDump();
-
-    return (0);
-}
-#endif
-#define bottom_schematron
-#include "elfgcchack.h"
 #endif /* LIBXML_SCHEMATRON_ENABLED */

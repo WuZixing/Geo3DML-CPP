@@ -12,55 +12,7 @@ endif()
 set(G3DXML_INCLUDE_DIRS ${PROJECT_SOURCE_DIR}/include CACHE PATH "")
 set(G3DXML_LIBRARIES libG3DXML CACHE STRING "")
 
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/libxml2/include)
-add_definitions(-DLIBXML_STATIC)
 add_subdirectory(libxml2)
-
-set(g3dlibxml2_la_SOURCES
-  libxml2/DOCBparser.c
-  libxml2/HTMLparser.c
-  libxml2/HTMLtree.c
-  libxml2/SAX.c
-  libxml2/SAX2.c
-  libxml2/c14n.c
-  libxml2/catalog.c
-  libxml2/chvalid.c
-  libxml2/debugXML.c
-  libxml2/dict.c
-  libxml2/encoding.c
-  libxml2/entities.c
-  libxml2/error.c
-  libxml2/globals.c
-  libxml2/hash.c
-  libxml2/legacy.c
-  libxml2/list.c
-  libxml2/nanoftp.c
-  libxml2/nanohttp.c
-  libxml2/parser.c
-  libxml2/parserInternals.c
-  libxml2/pattern.c
-  libxml2/relaxng.c
-  libxml2/schematron.c
-  libxml2/threads.c
-  libxml2/tree.c
-  libxml2/uri.c
-  libxml2/valid.c
-  libxml2/xinclude.c
-  libxml2/xlink.c
-  libxml2/xmlIO.c
-  libxml2/xmlmemory.c
-  libxml2/xmlmodule.c
-  libxml2/xmlreader.c
-  libxml2/xmlregexp.c
-  libxml2/xmlsave.c
-  libxml2/xmlschemas.c
-  libxml2/xmlschemastypes.c
-  libxml2/xmlstring.c
-  libxml2/xmlunicode.c
-  libxml2/xmlwriter.c
-  libxml2/xpath.c
-  libxml2/xpointer.c
-)
 
 aux_source_directory(. G3DXML_SOURCES)
 list(APPEND G3DXML_HEADERS
@@ -107,8 +59,12 @@ list(APPEND G3DXML_HEADERS
 include_directories(${GEO3DML_INCLUDE_DIRS})
 add_library(${G3DXML_LIBRARIES} STATIC
 	README.md
-	${g3dlibxml2_la_SOURCES}
+	$<TARGET_OBJECTS:g3dlibxml2>
 	${G3DXML_SOURCES}
 	${G3DXML_HEADERS}
 	XMLFeatureRelationWriter.h
+	Win32PathHelper.h
 )
+target_include_directories(${G3DXML_LIBRARIES} PRIVATE ${G3DLIBXML2_INCLUDE_DIRS})
+target_compile_definitions(${G3DXML_LIBRARIES} PRIVATE LIBXML_STATIC)
+target_link_libraries(${G3DXML_LIBRARIES} PRIVATE ${G3DLIBXML2_LINK_LIBRARIES})

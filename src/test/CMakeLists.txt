@@ -31,7 +31,7 @@ add_executable(Geo3DMLUnitTest
 target_include_directories(Geo3DMLUnitTest PRIVATE
   ${GEO3DML_INCLUDE_DIRS}
   ${G3DXML_INCLUDE_DIRS}
-  ${PROJECT_SOURCE_DIR}/src/g3dxml/libxml2/include
+  ${G3DLIBXML2_INCLUDE_DIRS}
   ${CMAKE_CURRENT_SOURCE_DIR}/unit
 )
 target_compile_definitions(Geo3DMLUnitTest PRIVATE

@@ -1,6 +1,9 @@
-/*
- * Summary: XML Path Language implementation
- * Description: API for the XML Path Language implementation
+/**
+ * @file
+ * 
+ * @brief XML Path Language implementation
+ * 
+ * API for the XML Path Language implementation
  *
  * XML Path Language implementation
  * XPath is a language for addressing parts of an XML document,
@@ -11,33 +14,30 @@
  * W3C Recommendation 16 November 1999
  *     http://www.w3.org/TR/1999/REC-xpath-19991116
  *
- * Copy: See Copyright for the status of this software.
+ * @copyright See Copyright for the status of this software.
  *
- * Author: Daniel Veillard
+ * @author Daniel Veillard
  */
 
 #ifndef __XML_XPATH_H__
 #define __XML_XPATH_H__
 
-#include "xmlversion.h"
+#include <libxml/xmlversion.h>
 
 #ifdef LIBXML_XPATH_ENABLED
 
-#include "xmlerror.h"
-#include "tree.h"
-#include "hash.h"
-#endif /* LIBXML_XPATH_ENABLED */
+#include <libxml/xmlerror.h>
+#include <libxml/tree.h>
+#include <libxml/hash.h>
 
-#if defined(LIBXML_XPATH_ENABLED) || defined(LIBXML_SCHEMAS_ENABLED)
 #ifdef __cplusplus
 extern "C" {
 #endif
-#endif /* LIBXML_XPATH_ENABLED or LIBXML_SCHEMAS_ENABLED */
-        
-#ifdef LIBXML_XPATH_ENABLED
 
+/** XPath context */
 typedef struct _xmlXPathContext xmlXPathContext;
 typedef xmlXPathContext *xmlXPathContextPtr;
+/** XPath parser and evaluation context */
 typedef struct _xmlXPathParserContext xmlXPathParserContext;
 typedef xmlXPathParserContext *xmlXPathParserContextPtr;
 
@@ -68,52 +68,69 @@ typedef enum {
     XPATH_UNDEF_PREFIX_ERROR,
     XPATH_ENCODING_ERROR,
     XPATH_INVALID_CHAR_ERROR,
-    XPATH_INVALID_CTXT
+    XPATH_INVALID_CTXT,
+    XPATH_STACK_ERROR,
+    XPATH_FORBID_VARIABLE_ERROR,
+    XPATH_OP_LIMIT_EXCEEDED,
+    XPATH_RECURSION_LIMIT_EXCEEDED
 } xmlXPathError;
 
-/*
- * A node-set (an unordered collection of nodes without duplicates).
- */
+/** XPath node set */
 typedef struct _xmlNodeSet xmlNodeSet;
 typedef xmlNodeSet *xmlNodeSetPtr;
+/**
+ * A node-set (an unordered collection of nodes without duplicates).
+ */
 struct _xmlNodeSet {
-    int nodeNr;                 /* number of nodes in the set */
-    int nodeMax;                /* size of the array as allocated */
-    xmlNodePtr *nodeTab;        /* array of nodes in no particular order */
-    /* @@ with_ns to check wether namespace nodes should be looked at @@ */
+    /** number of nodes in the set */
+    int nodeNr;
+    /** size of the array as allocated */
+    int nodeMax;
+    /** array of nodes in no particular order */
+    xmlNode **nodeTab;
 };
 
-/*
+/**
  * An expression is evaluated to yield an object, which
  * has one of the following four basic types:
+ *
  *   - node-set
  *   - boolean
  *   - number
  *   - string
- *
- * @@ XPointer will add more types !
  */
-
 typedef enum {
     XPATH_UNDEFINED = 0,
     XPATH_NODESET = 1,
     XPATH_BOOLEAN = 2,
     XPATH_NUMBER = 3,
     XPATH_STRING = 4,
-    XPATH_POINT = 5,
-    XPATH_RANGE = 6,
-    XPATH_LOCATIONSET = 7,
     XPATH_USERS = 8,
     XPATH_XSLT_TREE = 9  /* An XSLT value tree, non modifiable */
 } xmlXPathObjectType;
 
+/** @cond IGNORE */
+#define XPATH_POINT 5
+#define XPATH_RANGE 6
+#define XPATH_LOCATIONSET 7
+/** @endcond */
+
+/** XPath object */
 typedef struct _xmlXPathObject xmlXPathObject;
 typedef xmlXPathObject *xmlXPathObjectPtr;
+/**
+ * An XPath object
+ */
 struct _xmlXPathObject {
+    /** object type */
     xmlXPathObjectType type;
-    xmlNodeSetPtr nodesetval;
+    /** node set */
+    xmlNodeSet *nodesetval;
+    /** boolean */
     int boolval;
+    /** number */
     double floatval;
+    /** string */
     xmlChar *stringval;
     void *user;
     int index;
@@ -121,423 +138,435 @@ struct _xmlXPathObject {
     int index2;
 };
 
-/**
- * xmlXPathConvertFunc:
- * @obj:  an XPath object
- * @type:  the number of the target type
- *
- * A conversion function is associated to a type and used to cast
- * the new type to primitive values.
- *
- * Returns -1 in case of error, 0 otherwise
- */
-typedef int (*xmlXPathConvertFunc) (xmlXPathObjectPtr obj, int type);
+/** @cond ignore */
 
 /*
- * Extra type: a name and a conversion function.
+ * unused
  */
-
+typedef int (*xmlXPathConvertFunc) (xmlXPathObject *obj, int type);
 typedef struct _xmlXPathType xmlXPathType;
 typedef xmlXPathType *xmlXPathTypePtr;
 struct _xmlXPathType {
-    const xmlChar         *name;                /* the type name */
-    xmlXPathConvertFunc func;           /* the conversion function */
+    const xmlChar         *name;		/* the type name */
+    xmlXPathConvertFunc func;		/* the conversion function */
 };
 
 /*
- * Extra variable: a name and a value.
+ * unused
  */
-
 typedef struct _xmlXPathVariable xmlXPathVariable;
 typedef xmlXPathVariable *xmlXPathVariablePtr;
 struct _xmlXPathVariable {
-    const xmlChar       *name;          /* the variable name */
-    xmlXPathObjectPtr value;            /* the value */
+    const xmlChar       *name;		/* the variable name */
+    xmlXPathObject *value;		/* the value */
 };
 
-/**
- * xmlXPathEvalFunc:
- * @ctxt: an XPath parser context
- * @nargs: the number of arguments passed to the function
- *
- * An XPath evaluation function, the parameters are on the XPath context stack.
- */
-
-typedef void (*xmlXPathEvalFunc)(xmlXPathParserContextPtr ctxt,
-                                 int nargs);
-
 /*
- * Extra function: a name and a evaluation function.
+ * unused
  */
-
+typedef void (*xmlXPathEvalFunc)(xmlXPathParserContext *ctxt,
+	                         int nargs);
 typedef struct _xmlXPathFunct xmlXPathFunct;
 typedef xmlXPathFunct *xmlXPathFuncPtr;
 struct _xmlXPathFunct {
-    const xmlChar      *name;           /* the function name */
-    xmlXPathEvalFunc func;              /* the evaluation function */
+    const xmlChar      *name;		/* the function name */
+    xmlXPathEvalFunc func;		/* the evaluation function */
 };
 
-/**
- * xmlXPathAxisFunc:
- * @ctxt:  the XPath interpreter context
- * @cur:  the previous node being explored on that axis
- *
- * An axis traversal function. To traverse an axis, the engine calls
- * the first time with cur == NULL and repeat until the function returns
- * NULL indicating the end of the axis traversal.
- *
- * Returns the next node in that axis or NULL if at the end of the axis.
- */
-
-typedef xmlXPathObjectPtr (*xmlXPathAxisFunc) (xmlXPathParserContextPtr ctxt,
-                                 xmlXPathObjectPtr cur);
-
 /*
- * Extra axis: a name and an axis function.
+ * unused
  */
-
+typedef xmlXPathObject *(*xmlXPathAxisFunc) (xmlXPathParserContext *ctxt,
+				 xmlXPathObject *cur);
 typedef struct _xmlXPathAxis xmlXPathAxis;
 typedef xmlXPathAxis *xmlXPathAxisPtr;
 struct _xmlXPathAxis {
-    const xmlChar      *name;           /* the axis name */
-    xmlXPathAxisFunc func;              /* the search function */
+    const xmlChar      *name;		/* the axis name */
+    xmlXPathAxisFunc func;		/* the search function */
 };
 
+/** @endcond */
+
 /**
- * xmlXPathFunction:
- * @ctxt:  the XPath interprestation context
- * @nargs:  the number of arguments
- *
  * An XPath function.
  * The arguments (if any) are popped out from the context stack
  * and the result is pushed on the stack.
+ *
+ * @param ctxt  the XPath interprestation context
+ * @param nargs  the number of arguments
  */
 
-typedef void (*xmlXPathFunction) (xmlXPathParserContextPtr ctxt, int nargs);
+typedef void (*xmlXPathFunction) (xmlXPathParserContext *ctxt, int nargs);
 
 /*
  * Function and Variable Lookup.
  */
 
 /**
- * xmlXPathVariableLookupFunc:
- * @ctxt:  an XPath context
- * @name:  name of the variable
- * @ns_uri:  the namespace name hosting this variable
- *
  * Prototype for callbacks used to plug variable lookup in the XPath
  * engine.
  *
- * Returns the XPath object value or NULL if not found.
+ * @param ctxt  an XPath context
+ * @param name  name of the variable
+ * @param ns_uri  the namespace name hosting this variable
+ * @returns the XPath object value or NULL if not found.
  */
-typedef xmlXPathObjectPtr (*xmlXPathVariableLookupFunc) (void *ctxt,
+typedef xmlXPathObject *(*xmlXPathVariableLookupFunc) (void *ctxt,
                                          const xmlChar *name,
                                          const xmlChar *ns_uri);
 
 /**
- * xmlXPathFuncLookupFunc:
- * @ctxt:  an XPath context
- * @name:  name of the function
- * @ns_uri:  the namespace name hosting this function
- *
  * Prototype for callbacks used to plug function lookup in the XPath
  * engine.
  *
- * Returns the XPath function or NULL if not found.
+ * @param ctxt  an XPath context
+ * @param name  name of the function
+ * @param ns_uri  the namespace name hosting this function
+ * @returns the XPath function or NULL if not found.
  */
 typedef xmlXPathFunction (*xmlXPathFuncLookupFunc) (void *ctxt,
-                                         const xmlChar *name,
-                                         const xmlChar *ns_uri);
+					 const xmlChar *name,
+					 const xmlChar *ns_uri);
 
 /**
- * xmlXPathFlags:
  * Flags for XPath engine compilation and runtime
  */
 /**
- * XML_XPATH_CHECKNS:
- *
  * check namespaces at compilation
  */
 #define XML_XPATH_CHECKNS (1<<0)
 /**
- * XML_XPATH_NOVAR:
- *
  * forbid variables in expression
  */
-#define XML_XPATH_NOVAR   (1<<1)
+#define XML_XPATH_NOVAR	  (1<<1)
 
 /**
- * xmlXPathContext:
- *
  * Expression evaluation occurs with respect to a context.
  * he context consists of:
- *    - a node (the context node) 
- *    - a node list (the context node list) 
- *    - a set of variable bindings 
- *    - a function library 
- *    - the set of namespace declarations in scope for the expression 
+ *    - a node (the context node)
+ *    - a node list (the context node list)
+ *    - a set of variable bindings
+ *    - a function library
+ *    - the set of namespace declarations in scope for the expression
  * Following the switch to hash tables, this need to be trimmed up at
  * the next binary incompatible release.
+ * The node may be modified when the context is passed to libxml2
+ * for an XPath evaluation so you may need to initialize it again
+ * before the next call.
  */
-
 struct _xmlXPathContext {
-    xmlDocPtr doc;                      /* The current document */
-    xmlNodePtr node;                    /* The current node */
+    /** The current document */
+    xmlDoc *doc;
+    /** The current node */
+    xmlNode *node;
 
-    int nb_variables_unused;            /* unused (hash table) */
-    int max_variables_unused;           /* unused (hash table) */
-    xmlHashTablePtr varHash;            /* Hash table of defined variables */
+    /* unused (hash table) */
+    int nb_variables_unused;
+    /* unused (hash table) */
+    int max_variables_unused;
+    /* Hash table of defined variables */
+    xmlHashTable *varHash;
 
-    int nb_types;                       /* number of defined types */
-    int max_types;                      /* max number of types */
-    xmlXPathTypePtr types;              /* Array of defined types */
+    /* number of defined types */
+    int nb_types;
+    /* max number of types */
+    int max_types;
+    /* Array of defined types */
+    xmlXPathType *types;
 
-    int nb_funcs_unused;                /* unused (hash table) */
-    int max_funcs_unused;               /* unused (hash table) */
-    xmlHashTablePtr funcHash;           /* Hash table of defined funcs */
+    /* unused (hash table) */
+    int nb_funcs_unused;
+    /* unused (hash table) */
+    int max_funcs_unused;
+    /* Hash table of defined funcs */
+    xmlHashTable *funcHash;
 
-    int nb_axis;                        /* number of defined axis */
-    int max_axis;                       /* max number of axis */
-    xmlXPathAxisPtr axis;               /* Array of defined axis */
+    /* number of defined axis */
+    int nb_axis;
+    /* max number of axis */
+    int max_axis;
+    /* Array of defined axis */
+    xmlXPathAxis *axis;
 
-    /* the namespace nodes of the context node */
-    xmlNsPtr *namespaces;               /* Array of namespaces */
-    int nsNr;                           /* number of namespace in scope */
-    void *user;                         /* function to free */
+    /* Array of namespaces */
+    xmlNs **namespaces;
+    /* number of namespace in scope */
+    int nsNr;
+    /* function to free */
+    void *user;
 
-    /* extra variables */
-    int contextSize;                    /* the context size */
-    int proximityPosition;              /* the proximity position */
+    /** the context size */
+    int contextSize;
+    /** the proximity position */
+    int proximityPosition;
 
-    /* extra stuff for XPointer */
-    int xptr;                           /* it this an XPointer context */
-    xmlNodePtr here;                    /* for here() */
-    xmlNodePtr origin;                  /* for origin() */
+    /* is this an XPointer context? */
+    int xptr;
+    /* for here() */
+    xmlNode *here;
+    /* for origin() */
+    xmlNode *origin;
 
-    /* the set of namespace declarations in scope for the expression */
-    xmlHashTablePtr nsHash;             /* The namespaces hash table */
-    xmlXPathVariableLookupFunc varLookupFunc;/* variable lookup func */
-    void *varLookupData;                /* variable lookup data */
+    /* The namespaces hash table */
+    xmlHashTable *nsHash;
+    /* variable lookup func */
+    xmlXPathVariableLookupFunc varLookupFunc;
+    /* variable lookup data */
+    void *varLookupData;
 
-    /* Possibility to link in an extra item */
-    void *extra;                        /* needed for XSLT */
+    /* needed for XSLT */
+    void *extra;
 
-    /* The function name and URI when calling a function */
+    /* The function name when calling a function */
     const xmlChar *function;
+    /* The namespace URI when calling a function */
     const xmlChar *functionURI;
 
-    /* function lookup function and data */
-    xmlXPathFuncLookupFunc funcLookupFunc;/* function lookup func */
-    void *funcLookupData;               /* function lookup data */
+    /* function lookup func */
+    xmlXPathFuncLookupFunc funcLookupFunc;
+    /* function lookup data */
+    void *funcLookupData;
 
-    /* temporary namespace lists kept for walking the namespace axis */
-    xmlNsPtr *tmpNsList;                /* Array of namespaces */
-    int tmpNsNr;                        /* number of namespace in scope */
+    /* Array of temp namespaces */
+    xmlNs **tmpNsList;
+    /* number of namespaces in scope */
+    int tmpNsNr;
 
-    /* error reporting mechanism */
-    void *userData;                     /* user specific data block */
-    xmlStructuredErrorFunc error;       /* the callback in case of errors */
-    xmlError lastError;                 /* the last error */
-    xmlNodePtr debugNode;               /* the source node XSLT */
+    /* user specific data block */
+    void *userData;
+    /* the callback in case of errors */
+    xmlStructuredErrorFunc error;
+    /* the last error */
+    xmlError lastError;
+    /* the source node XSLT */
+    xmlNode *debugNode;
 
-    /* dictionnary */
-    xmlDictPtr dict;                    /* dictionnary if any */
+    /* dictionary if any */
+    xmlDict *dict;
 
-    int flags;                          /* flags to control compilation */
+    /** flags to control compilation */
+    int flags;
 
     /* Cache for reusal of XPath objects */
     void *cache;
+
+    /* Resource limits */
+    unsigned long opLimit;
+    unsigned long opCount;
+    int depth;
 };
 
-/*
- * The structure of a compiled expression form is not public.
- */
-
+/** Compiled XPath expression */
 typedef struct _xmlXPathCompExpr xmlXPathCompExpr;
 typedef xmlXPathCompExpr *xmlXPathCompExprPtr;
 
 /**
- * xmlXPathParserContext:
- *
- * An XPath parser context. It contains pure parsing informations,
+ * An XPath parser context. It contains pure parsing information,
  * an xmlXPathContext, and the stack of objects.
+ *
+ * This struct is used for evaluation as well and misnamed.
  */
 struct _xmlXPathParserContext {
-    const xmlChar *cur;                 /* the current char being parsed */
-    const xmlChar *base;                        /* the full expression */
+    /* the current char being parsed */
+    const xmlChar *cur;
+    /* the full expression */
+    const xmlChar *base;
 
-    int error;                          /* error code */
+    /** error code */
+    int error;
 
-    xmlXPathContextPtr  context;        /* the evaluation context */
-    xmlXPathObjectPtr     value;        /* the current value */
-    int                 valueNr;        /* number of values stacked */
-    int                valueMax;        /* max number of values stacked */
-    xmlXPathObjectPtr *valueTab;        /* stack of values */
+    /** the evaluation context */
+    xmlXPathContext    *context;
+    /** the current value */
+    xmlXPathObject       *value;
+    /* number of values stacked */
+    int                 valueNr;
+    /* max number of values stacked */
+    int                valueMax;
+    /* stack of values */
+    xmlXPathObject **valueTab;
 
-    xmlXPathCompExprPtr comp;           /* the precompiled expression */
-    int xptr;                           /* it this an XPointer expression */
-    xmlNodePtr         ancestor;        /* used for walking preceding axis */
+    /* the precompiled expression */
+    xmlXPathCompExpr *comp;
+    /* it this an XPointer expression */
+    int xptr;
+    /* used for walking preceding axis */
+    xmlNode           *ancestor;
+
+    /* always zero for compatibility */
+    int              valueFrame;
 };
 
 /************************************************************************
- *                                                                      *
- *                      Public API                                      *
- *                                                                      *
+ *									*
+ *			Public API					*
+ *									*
  ************************************************************************/
 
 /**
  * Objects and Nodesets handling
  */
 
+/** @cond ignore */
+
+XML_DEPRECATED
 XMLPUBVAR double xmlXPathNAN;
+XML_DEPRECATED
 XMLPUBVAR double xmlXPathPINF;
+XML_DEPRECATED
 XMLPUBVAR double xmlXPathNINF;
 
 /* These macros may later turn into functions */
 /**
- * xmlXPathNodeSetGetLength:
- * @ns:  a node-set
- *
  * Implement a functionality similar to the DOM NodeList.length.
  *
- * Returns the number of nodes in the node-set.
+ * @param ns  a node-set
+ * @returns the number of nodes in the node-set.
  */
 #define xmlXPathNodeSetGetLength(ns) ((ns) ? (ns)->nodeNr : 0)
 /**
- * xmlXPathNodeSetItem:
- * @ns:  a node-set
- * @index:  index of a node in the set
- *
  * Implements a functionality similar to the DOM NodeList.item().
  *
- * Returns the xmlNodePtr at the given @index in @ns or NULL if
- *         @index is out of range (0 to length-1)
+ * @param ns  a node-set
+ * @param index  index of a node in the set
+ * @returns the xmlNode at the given `index` in `ns` or NULL if
+ *         `index` is out of range (0 to length-1)
  */
-#define xmlXPathNodeSetItem(ns, index)                          \
-                ((((ns) != NULL) &&                             \
-                  ((index) >= 0) && ((index) < (ns)->nodeNr)) ? \
-                 (ns)->nodeTab[(index)]                         \
-                 : NULL)
+#define xmlXPathNodeSetItem(ns, index)				\
+		((((ns) != NULL) &&				\
+		  ((index) >= 0) && ((index) < (ns)->nodeNr)) ?	\
+		 (ns)->nodeTab[(index)]				\
+		 : NULL)
 /**
- * xmlXPathNodeSetIsEmpty:
- * @ns: a node-set
+ * Checks whether `ns` is empty or not.
  *
- * Checks whether @ns is empty or not.
- *
- * Returns %TRUE if @ns is an empty node-set.
+ * @param ns  a node-set
+ * @returns %TRUE if `ns` is an empty node-set.
  */
 #define xmlXPathNodeSetIsEmpty(ns)                                      \
     (((ns) == NULL) || ((ns)->nodeNr == 0) || ((ns)->nodeTab == NULL))
 
+/** @endcond */
 
-XMLPUBFUN void XMLCALL             
-                    xmlXPathFreeObject          (xmlXPathObjectPtr obj);
-XMLPUBFUN xmlNodeSetPtr XMLCALL    
-                    xmlXPathNodeSetCreate       (xmlNodePtr val);
-XMLPUBFUN void XMLCALL             
-                    xmlXPathFreeNodeSetList     (xmlXPathObjectPtr obj);
-XMLPUBFUN void XMLCALL             
-                    xmlXPathFreeNodeSet         (xmlNodeSetPtr obj);
-XMLPUBFUN xmlXPathObjectPtr XMLCALL  
-                    xmlXPathObjectCopy          (xmlXPathObjectPtr val);
-XMLPUBFUN int XMLCALL              
-                    xmlXPathCmpNodes            (xmlNodePtr node1,
-                                                 xmlNodePtr node2);
+XMLPUBFUN void
+		    xmlXPathFreeObject		(xmlXPathObject *obj);
+XMLPUBFUN xmlNodeSet *
+		    xmlXPathNodeSetCreate	(xmlNode *val);
+XMLPUBFUN void
+		    xmlXPathFreeNodeSetList	(xmlXPathObject *obj);
+XMLPUBFUN void
+		    xmlXPathFreeNodeSet		(xmlNodeSet *obj);
+XMLPUBFUN xmlXPathObject *
+		    xmlXPathObjectCopy		(xmlXPathObject *val);
+XMLPUBFUN int
+		    xmlXPathCmpNodes		(xmlNode *node1,
+						 xmlNode *node2);
 /**
  * Conversion functions to basic types.
  */
-XMLPUBFUN int XMLCALL              
-                    xmlXPathCastNumberToBoolean (double val);
-XMLPUBFUN int XMLCALL              
-                    xmlXPathCastStringToBoolean (const xmlChar * val);
-XMLPUBFUN int XMLCALL              
-                    xmlXPathCastNodeSetToBoolean(xmlNodeSetPtr ns);
-XMLPUBFUN int XMLCALL              
-                    xmlXPathCastToBoolean       (xmlXPathObjectPtr val);
+XMLPUBFUN int
+		    xmlXPathCastNumberToBoolean	(double val);
+XMLPUBFUN int
+		    xmlXPathCastStringToBoolean	(const xmlChar * val);
+XMLPUBFUN int
+		    xmlXPathCastNodeSetToBoolean(xmlNodeSet *ns);
+XMLPUBFUN int
+		    xmlXPathCastToBoolean	(xmlXPathObject *val);
 
-XMLPUBFUN double XMLCALL                   
-                    xmlXPathCastBooleanToNumber (int val);
-XMLPUBFUN double XMLCALL                   
-                    xmlXPathCastStringToNumber  (const xmlChar * val);
-XMLPUBFUN double XMLCALL                   
-                    xmlXPathCastNodeToNumber    (xmlNodePtr node);
-XMLPUBFUN double XMLCALL                   
-                    xmlXPathCastNodeSetToNumber (xmlNodeSetPtr ns);
-XMLPUBFUN double XMLCALL                   
-                    xmlXPathCastToNumber        (xmlXPathObjectPtr val);
+XMLPUBFUN double
+		    xmlXPathCastBooleanToNumber	(int val);
+XMLPUBFUN double
+		    xmlXPathCastStringToNumber	(const xmlChar * val);
+XMLPUBFUN double
+		    xmlXPathCastNodeToNumber	(xmlNode *node);
+XMLPUBFUN double
+		    xmlXPathCastNodeSetToNumber	(xmlNodeSet *ns);
+XMLPUBFUN double
+		    xmlXPathCastToNumber	(xmlXPathObject *val);
 
-XMLPUBFUN xmlChar * XMLCALL        
-                    xmlXPathCastBooleanToString (int val);
-XMLPUBFUN xmlChar * XMLCALL        
-                    xmlXPathCastNumberToString  (double val);
-XMLPUBFUN xmlChar * XMLCALL        
-                    xmlXPathCastNodeToString    (xmlNodePtr node);
-XMLPUBFUN xmlChar * XMLCALL        
-                    xmlXPathCastNodeSetToString (xmlNodeSetPtr ns);
-XMLPUBFUN xmlChar * XMLCALL        
-                    xmlXPathCastToString        (xmlXPathObjectPtr val);
+XMLPUBFUN xmlChar *
+		    xmlXPathCastBooleanToString	(int val);
+XMLPUBFUN xmlChar *
+		    xmlXPathCastNumberToString	(double val);
+XMLPUBFUN xmlChar *
+		    xmlXPathCastNodeToString	(xmlNode *node);
+XMLPUBFUN xmlChar *
+		    xmlXPathCastNodeSetToString	(xmlNodeSet *ns);
+XMLPUBFUN xmlChar *
+		    xmlXPathCastToString	(xmlXPathObject *val);
 
-XMLPUBFUN xmlXPathObjectPtr XMLCALL  
-                    xmlXPathConvertBoolean      (xmlXPathObjectPtr val);
-XMLPUBFUN xmlXPathObjectPtr XMLCALL  
-                    xmlXPathConvertNumber       (xmlXPathObjectPtr val);
-XMLPUBFUN xmlXPathObjectPtr XMLCALL  
-                    xmlXPathConvertString       (xmlXPathObjectPtr val);
+XMLPUBFUN xmlXPathObject *
+		    xmlXPathConvertBoolean	(xmlXPathObject *val);
+XMLPUBFUN xmlXPathObject *
+		    xmlXPathConvertNumber	(xmlXPathObject *val);
+XMLPUBFUN xmlXPathObject *
+		    xmlXPathConvertString	(xmlXPathObject *val);
 
 /**
  * Context handling.
  */
-XMLPUBFUN xmlXPathContextPtr XMLCALL 
-                    xmlXPathNewContext          (xmlDocPtr doc);
-XMLPUBFUN void XMLCALL
-                    xmlXPathFreeContext         (xmlXPathContextPtr ctxt);
-XMLPUBFUN int XMLCALL
-                    xmlXPathContextSetCache(xmlXPathContextPtr ctxt,
-                                            int active,
-                                            int value,
-                                            int options);
+XMLPUBFUN xmlXPathContext *
+		    xmlXPathNewContext		(xmlDoc *doc);
+XMLPUBFUN void
+		    xmlXPathFreeContext		(xmlXPathContext *ctxt);
+XMLPUBFUN void
+		    xmlXPathSetErrorHandler(xmlXPathContext *ctxt,
+					    xmlStructuredErrorFunc handler,
+					    void *context);
+XMLPUBFUN int
+		    xmlXPathContextSetCache(xmlXPathContext *ctxt,
+				            int active,
+					    int value,
+					    int options);
 /**
  * Evaluation functions.
  */
-XMLPUBFUN long XMLCALL               
-                    xmlXPathOrderDocElems       (xmlDocPtr doc);
-XMLPUBFUN xmlXPathObjectPtr XMLCALL  
-                    xmlXPathEval                (const xmlChar *str,
-                                                 xmlXPathContextPtr ctx);
-XMLPUBFUN xmlXPathObjectPtr XMLCALL  
-                    xmlXPathEvalExpression      (const xmlChar *str,
-                                                 xmlXPathContextPtr ctxt);
-XMLPUBFUN int XMLCALL                
-                    xmlXPathEvalPredicate       (xmlXPathContextPtr ctxt,
-                                                 xmlXPathObjectPtr res);
+XMLPUBFUN long
+		    xmlXPathOrderDocElems	(xmlDoc *doc);
+XMLPUBFUN int
+		    xmlXPathSetContextNode	(xmlNode *node,
+						 xmlXPathContext *ctx);
+XMLPUBFUN xmlXPathObject *
+		    xmlXPathNodeEval		(xmlNode *node,
+						 const xmlChar *str,
+						 xmlXPathContext *ctx);
+XMLPUBFUN xmlXPathObject *
+		    xmlXPathEval		(const xmlChar *str,
+						 xmlXPathContext *ctx);
+XMLPUBFUN xmlXPathObject *
+		    xmlXPathEvalExpression	(const xmlChar *str,
+						 xmlXPathContext *ctxt);
+XMLPUBFUN int
+		    xmlXPathEvalPredicate	(xmlXPathContext *ctxt,
+						 xmlXPathObject *res);
 /**
  * Separate compilation/evaluation entry points.
  */
-XMLPUBFUN xmlXPathCompExprPtr XMLCALL 
-                    xmlXPathCompile             (const xmlChar *str);
-XMLPUBFUN xmlXPathCompExprPtr XMLCALL 
-                    xmlXPathCtxtCompile         (xmlXPathContextPtr ctxt,
-                                                 const xmlChar *str);
-XMLPUBFUN xmlXPathObjectPtr XMLCALL   
-                    xmlXPathCompiledEval        (xmlXPathCompExprPtr comp,
-                                                 xmlXPathContextPtr ctx);
-XMLPUBFUN int XMLCALL   
-                    xmlXPathCompiledEvalToBoolean(xmlXPathCompExprPtr comp,
-                                                 xmlXPathContextPtr ctxt);
-XMLPUBFUN void XMLCALL                
-                    xmlXPathFreeCompExpr        (xmlXPathCompExprPtr comp);
-#endif /* LIBXML_XPATH_ENABLED */
-#if defined(LIBXML_XPATH_ENABLED) || defined(LIBXML_SCHEMAS_ENABLED)
-XMLPUBFUN void XMLCALL             
-                    xmlXPathInit                (void);
-XMLPUBFUN int XMLCALL
-                xmlXPathIsNaN   (double val);
-XMLPUBFUN int XMLCALL
-                xmlXPathIsInf   (double val);
+XMLPUBFUN xmlXPathCompExpr *
+		    xmlXPathCompile		(const xmlChar *str);
+XMLPUBFUN xmlXPathCompExpr *
+		    xmlXPathCtxtCompile		(xmlXPathContext *ctxt,
+						 const xmlChar *str);
+XMLPUBFUN xmlXPathObject *
+		    xmlXPathCompiledEval	(xmlXPathCompExpr *comp,
+						 xmlXPathContext *ctx);
+XMLPUBFUN int
+		    xmlXPathCompiledEvalToBoolean(xmlXPathCompExpr *comp,
+						 xmlXPathContext *ctxt);
+XMLPUBFUN void
+		    xmlXPathFreeCompExpr	(xmlXPathCompExpr *comp);
+
+XML_DEPRECATED
+XMLPUBFUN void
+		    xmlXPathInit		(void);
+XMLPUBFUN int
+		xmlXPathIsNaN	(double val);
+XMLPUBFUN int
+		xmlXPathIsInf	(double val);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* LIBXML_XPATH_ENABLED or LIBXML_SCHEMAS_ENABLED*/
+#endif /* LIBXML_XPATH_ENABLED */
 #endif /* ! __XML_XPATH_H__ */

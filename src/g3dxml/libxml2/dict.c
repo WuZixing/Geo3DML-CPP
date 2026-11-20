@@ -2,7 +2,7 @@
  * dict.c: dictionary of reusable strings, just used to avoid allocation
  *         and freeing operations.
  *
- * Copyright (C) 2003 Daniel Veillard.
+ * Copyright (C) 2003-2012 Daniel Veillard.
  *
  * Permission to use, copy, modify, and distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -10,40 +10,38 @@
  *
  * THIS SOFTWARE IS PROVIDED ``AS IS'' AND WITHOUT ANY EXPRESS OR IMPLIED
  * WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTIES OF
- * MERCHANTIBILITY AND FITNESS FOR A PARTICULAR PURPOSE. THE AUTHORS AND
+ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE. THE AUTHORS AND
  * CONTRIBUTORS ACCEPT NO RESPONSIBILITY IN ANY CONCEIVABLE MANNER.
  *
- * Author: daniel@veillard.com
+ * Author: Daniel Veillard
  */
 
 #define IN_LIBXML
 #include "libxml.h"
 
+#include <errno.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <string.h>
-#include <libxml/tree.h>
+
+#include "private/dict.h"
+#include "private/error.h"
+#include "private/globals.h"
+#include "private/threads.h"
+
+#include <libxml/parser.h>
 #include <libxml/dict.h>
 #include <libxml/xmlmemory.h>
-#include <libxml/xmlerror.h>
-#include <libxml/globals.h>
+#include <libxml/xmlstring.h>
 
-#define MAX_HASH_LEN 4
-#define MIN_DICT_SIZE 128
-#define MAX_DICT_HASH 8 * 2048
+#ifndef SIZE_MAX
+  #define SIZE_MAX ((size_t) -1)
+#endif
 
-/* #define ALLOW_REMOVAL */
-/* #define DEBUG_GROW */
-
-/*
- * An entry in the dictionnary
- */
-typedef struct _xmlDictEntry xmlDictEntry;
-typedef xmlDictEntry *xmlDictEntryPtr;
-struct _xmlDictEntry {
-    struct _xmlDictEntry *next;
-    const xmlChar *name;
-    int len;
-    int valid;
-};
+#define MAX_FILL_NUM 7
+#define MAX_FILL_DENOM 8
+#define MIN_HASH_SIZE 8
+#define MAX_HASH_SIZE (1u << 31)
 
 typedef struct _xmlDictStrings xmlDictStrings;
 typedef xmlDictStrings *xmlDictStringsPtr;
@@ -51,827 +49,335 @@ struct _xmlDictStrings {
     xmlDictStringsPtr next;
     xmlChar *free;
     xmlChar *end;
-    int size;
-    int nbStrings;
+    size_t size;
+    size_t nbStrings;
     xmlChar array[1];
 };
+
+typedef xmlHashedString xmlDictEntry;
+
 /*
- * The entire dictionnary
+ * The entire dictionary
  */
 struct _xmlDict {
     int ref_counter;
-    xmlRMutexPtr mutex;
 
-    struct _xmlDictEntry *dict;
-    int size;
-    int nbElems;
+    xmlDictEntry *table;
+    size_t size;
+    unsigned int nbElems;
     xmlDictStringsPtr strings;
 
     struct _xmlDict *subdict;
+    /* used for randomization */
+    unsigned seed;
+    /* used to impose a limit on size */
+    size_t limit;
 };
 
 /*
  * A mutex for modifying the reference counter for shared
  * dictionaries.
  */
-static xmlRMutexPtr xmlDictMutex = NULL;
-
-/*
- * Whether the dictionary mutex was initialized.
- */
-static int xmlDictInitialized = 0;
+static xmlMutex xmlDictMutex;
 
 /**
- * xmlInitializeDict:
+ * @deprecated Alias for #xmlInitParser.
  *
- * Do the dictionary mutex initialization.
- * this function is not thread safe, initialization should
- * preferably be done once at startup
+ * @returns 0.
  */
-static int xmlInitializeDict(void) {
-    if (xmlDictInitialized)
-        return(1);
-
-    if ((xmlDictMutex = xmlNewRMutex()) == NULL)
-        return(0);
-
-    xmlDictInitialized = 1;
-    return(1);
+int
+xmlInitializeDict(void) {
+    xmlInitParser();
+    return(0);
 }
 
 /**
- * xmlDictCleanup:
- *
- * Free the dictionary mutex.
+ * Initialize mutex.
+ */
+void
+xmlInitDictInternal(void) {
+    xmlInitMutex(&xmlDictMutex);
+}
+
+/**
+ * @deprecated This function is a no-op. Call #xmlCleanupParser
+ * to free global state but see the warnings there. #xmlCleanupParser
+ * should be only called once at program exit. In most cases, you don't
+ * have call cleanup functions at all.
  */
 void
 xmlDictCleanup(void) {
-    if (!xmlDictInitialized)
-        return;
+}
 
-    xmlFreeRMutex(xmlDictMutex);
-
-    xmlDictInitialized = 0;
+/**
+ * Free the dictionary mutex.
+ */
+void
+xmlCleanupDictInternal(void) {
+    xmlCleanupMutex(&xmlDictMutex);
 }
 
 /*
- * xmlDictAddString:
- * @dict: the dictionnary
- * @name: the name of the userdata
- * @len: the length of the name, if -1 it is recomputed
+ * @param dict  the dictionary
+ * @param name  the name of the userdata
+ * @param len  the length of the name
  *
  * Add the string to the array[s]
  *
- * Returns the pointer of the local string, or NULL in case of error.
+ * @returns the pointer of the local string, or NULL in case of error.
  */
 static const xmlChar *
-xmlDictAddString(xmlDictPtr dict, const xmlChar *name, int namelen) {
+xmlDictAddString(xmlDictPtr dict, const xmlChar *name, unsigned int namelen) {
     xmlDictStringsPtr pool;
     const xmlChar *ret;
-    int size = 0; /* + sizeof(_xmlDictStrings) == 1024 */
+    size_t size = 0; /* + sizeof(_xmlDictStrings) == 1024 */
+    size_t limit = 0;
 
     pool = dict->strings;
     while (pool != NULL) {
-        if (pool->end - pool->free > namelen)
-            goto found_pool;
-        if (pool->size > size) size = pool->size;
-        pool = pool->next;
+	if ((size_t)(pool->end - pool->free) > namelen)
+	    goto found_pool;
+	if (pool->size > size) size = pool->size;
+        limit += pool->size;
+	pool = pool->next;
     }
     /*
      * Not found, need to allocate
      */
     if (pool == NULL) {
-        if (size == 0) size = 1000;
-        else size *= 4; /* exponential growth */
-        if (size < 4 * namelen) 
-            size = 4 * namelen; /* just in case ! */
-        pool = (xmlDictStringsPtr) xmlMalloc(sizeof(xmlDictStrings) + size);
-        if (pool == NULL)
+        if ((dict->limit > 0) && (limit > dict->limit)) {
             return(NULL);
-        pool->size = size;
-        pool->nbStrings = 0;
-        pool->free = &pool->array[0];
-        pool->end = &pool->array[size];
-        pool->next = dict->strings;
-        dict->strings = pool;
+        }
+
+        if (size == 0) {
+            size = 1000;
+        } else {
+            if (size < (SIZE_MAX - sizeof(xmlDictStrings)) / 4)
+                size *= 4; /* exponential growth */
+            else
+                size = SIZE_MAX - sizeof(xmlDictStrings);
+        }
+        if (size / 4 < namelen) {
+            if ((size_t) namelen + 0 < (SIZE_MAX - sizeof(xmlDictStrings)) / 4)
+                size = 4 * (size_t) namelen; /* just in case ! */
+            else
+                return(NULL);
+        }
+	pool = (xmlDictStringsPtr) xmlMalloc(sizeof(xmlDictStrings) + size);
+	if (pool == NULL)
+	    return(NULL);
+	pool->size = size;
+	pool->nbStrings = 0;
+	pool->free = &pool->array[0];
+	pool->end = &pool->array[size];
+	pool->next = dict->strings;
+	dict->strings = pool;
     }
 found_pool:
     ret = pool->free;
     memcpy(pool->free, name, namelen);
     pool->free += namelen;
     *(pool->free++) = 0;
+    pool->nbStrings++;
     return(ret);
 }
 
 /*
- * xmlDictAddQString:
- * @dict: the dictionnary
- * @prefix: the prefix of the userdata
- * @name: the name of the userdata
- * @len: the length of the name, if -1 it is recomputed
+ * @param dict  the dictionary
+ * @param prefix  the prefix of the userdata
+ * @param plen  the prefix length
+ * @param name  the name of the userdata
+ * @param len  the length of the name
  *
  * Add the QName to the array[s]
  *
- * Returns the pointer of the local string, or NULL in case of error.
+ * @returns the pointer of the local string, or NULL in case of error.
  */
 static const xmlChar *
-xmlDictAddQString(xmlDictPtr dict, const xmlChar *prefix,
-                 const xmlChar *name, int namelen)
+xmlDictAddQString(xmlDictPtr dict, const xmlChar *prefix, unsigned int plen,
+                 const xmlChar *name, unsigned int namelen)
 {
     xmlDictStringsPtr pool;
     const xmlChar *ret;
-    int size = 0; /* + sizeof(_xmlDictStrings) == 1024 */
-    int plen;
-
-    if (prefix == NULL) return(xmlDictAddString(dict, name, namelen));
-    plen = xmlStrlen(prefix);
+    size_t size = 0; /* + sizeof(_xmlDictStrings) == 1024 */
+    size_t limit = 0;
 
     pool = dict->strings;
     while (pool != NULL) {
-        if (pool->end - pool->free > namelen)
-            goto found_pool;
-        if (pool->size > size) size = pool->size;
-        pool = pool->next;
+	if ((size_t)(pool->end - pool->free) > namelen + plen + 1)
+	    goto found_pool;
+	if (pool->size > size) size = pool->size;
+        limit += pool->size;
+	pool = pool->next;
     }
     /*
      * Not found, need to allocate
      */
     if (pool == NULL) {
-        if (size == 0) size = 1000;
-        else size *= 4; /* exponential growth */
-        if (size < 4 * namelen) 
-            size = 4 * namelen; /* just in case ! */
-        pool = (xmlDictStringsPtr) xmlMalloc(sizeof(xmlDictStrings) + size);
-        if (pool == NULL)
+        if ((dict->limit > 0) && (limit > dict->limit)) {
             return(NULL);
-        pool->size = size;
-        pool->nbStrings = 0;
-        pool->free = &pool->array[0];
-        pool->end = &pool->array[size];
-        pool->next = dict->strings;
-        dict->strings = pool;
+        }
+
+        if (size == 0) {
+            size = 1000;
+        } else {
+            if (size < (SIZE_MAX - sizeof(xmlDictStrings)) / 4)
+                size *= 4; /* exponential growth */
+            else
+                size = SIZE_MAX - sizeof(xmlDictStrings);
+        }
+        if (size / 4 < namelen + plen + 1) {
+            if ((size_t) namelen + plen + 1 <
+                    (SIZE_MAX - sizeof(xmlDictStrings)) / 4)
+                size = 4 * ((size_t) namelen + plen + 1); /* just in case ! */
+            else
+                return(NULL);
+        }
+	pool = (xmlDictStringsPtr) xmlMalloc(sizeof(xmlDictStrings) + size);
+	if (pool == NULL)
+	    return(NULL);
+	pool->size = size;
+	pool->nbStrings = 0;
+	pool->free = &pool->array[0];
+	pool->end = &pool->array[size];
+	pool->next = dict->strings;
+	dict->strings = pool;
     }
 found_pool:
     ret = pool->free;
     memcpy(pool->free, prefix, plen);
     pool->free += plen;
     *(pool->free++) = ':';
-    namelen -= plen + 1;
     memcpy(pool->free, name, namelen);
     pool->free += namelen;
     *(pool->free++) = 0;
+    pool->nbStrings++;
     return(ret);
 }
 
-/*
- * xmlDictComputeKey:
- * Calculate the hash key
- */
-static unsigned long
-xmlDictComputeKey(const xmlChar *name, int namelen) {
-    unsigned long value = 0L;
-    
-    if (name == NULL) return(0);
-    value = *name;
-    value <<= 5;
-    if (namelen > 10) {
-        value += name[namelen - 1];
-        namelen = 10;
-    }
-    switch (namelen) {
-        case 10: value += name[9];
-        case 9: value += name[8];
-        case 8: value += name[7];
-        case 7: value += name[6];
-        case 6: value += name[5];
-        case 5: value += name[4];
-        case 4: value += name[3];
-        case 3: value += name[2];
-        case 2: value += name[1];
-        default: break;
-    }
-    return(value);
-}
-
-/*
- * xmlDictComputeQKey:
- * Calculate the hash key
- */
-static unsigned long
-xmlDictComputeQKey(const xmlChar *prefix, const xmlChar *name, int len)
-{
-    unsigned long value = 0L;
-    int plen;
-    
-    if (prefix == NULL)
-        return(xmlDictComputeKey(name, len));
-
-    plen = xmlStrlen(prefix);
-    if (plen == 0)
-        value += 30 * (unsigned long) ':';
-    else
-        value += 30 * (*prefix);
-    
-    if (len > 10) {
-        value += name[len - (plen + 1 + 1)];
-        len = 10;
-        if (plen > 10)
-            plen = 10;
-    }
-    switch (plen) {
-        case 10: value += prefix[9];
-        case 9: value += prefix[8];
-        case 8: value += prefix[7];
-        case 7: value += prefix[6];
-        case 6: value += prefix[5];
-        case 5: value += prefix[4];
-        case 4: value += prefix[3];
-        case 3: value += prefix[2];
-        case 2: value += prefix[1];
-        case 1: value += prefix[0];
-        default: break;
-    }
-    len -= plen;
-    if (len > 0) {
-        value += (unsigned long) ':';
-        len--;
-    }
-    switch (len) {
-        case 10: value += name[9];
-        case 9: value += name[8];
-        case 8: value += name[7];
-        case 7: value += name[6];
-        case 6: value += name[5];
-        case 5: value += name[4];
-        case 4: value += name[3];
-        case 3: value += name[2];
-        case 2: value += name[1];
-        case 1: value += name[0];
-        default: break;
-    }
-    return(value);
-}
-
 /**
- * xmlDictCreate:
- *
  * Create a new dictionary
  *
- * Returns the newly created dictionnary, or NULL if an error occured.
+ * @returns the newly created dictionary, or NULL if an error occurred.
  */
-xmlDictPtr
+xmlDict *
 xmlDictCreate(void) {
     xmlDictPtr dict;
 
-    if (!xmlDictInitialized)
-        if (!xmlInitializeDict())
-            return(NULL);
- 
-    dict = xmlMalloc(sizeof(xmlDict));
-    if (dict) {
-        dict->ref_counter = 1;
+    xmlInitParser();
 
-        dict->size = MIN_DICT_SIZE;
-        dict->nbElems = 0;
-        dict->dict = xmlMalloc(MIN_DICT_SIZE * sizeof(xmlDictEntry));
-        dict->strings = NULL;
-        dict->subdict = NULL;
-        if (dict->dict) {
-            if ((dict->mutex = xmlNewRMutex()) != NULL) {
-                memset(dict->dict, 0, MIN_DICT_SIZE * sizeof(xmlDictEntry));
-                return(dict);
-            }
-            xmlFree(dict->dict);
-        }
-        xmlFree(dict);
-    }
-    return(NULL);
+    dict = xmlMalloc(sizeof(xmlDict));
+    if (dict == NULL)
+        return(NULL);
+    dict->ref_counter = 1;
+    dict->limit = 0;
+
+    dict->size = 0;
+    dict->nbElems = 0;
+    dict->table = NULL;
+    dict->strings = NULL;
+    dict->subdict = NULL;
+    dict->seed = xmlRandom();
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+    dict->seed = 0;
+#endif
+    return(dict);
 }
 
 /**
- * xmlDictCreateSub:
- * @sub: an existing dictionnary
- *
  * Create a new dictionary, inheriting strings from the read-only
- * dictionnary @sub. On lookup, strings are first searched in the
- * new dictionnary, then in @sub, and if not found are created in the
- * new dictionnary.
+ * dictionary `sub`. On lookup, strings are first searched in the
+ * new dictionary, then in `sub`, and if not found are created in the
+ * new dictionary.
  *
- * Returns the newly created dictionnary, or NULL if an error occured.
+ * @param sub  an existing dictionary
+ * @returns the newly created dictionary, or NULL if an error occurred.
  */
-xmlDictPtr
-xmlDictCreateSub(xmlDictPtr sub) {
+xmlDict *
+xmlDictCreateSub(xmlDict *sub) {
     xmlDictPtr dict = xmlDictCreate();
-  
+
     if ((dict != NULL) && (sub != NULL)) {
+        dict->seed = sub->seed;
         dict->subdict = sub;
-        xmlDictReference(dict->subdict);
+	xmlDictReference(dict->subdict);
     }
     return(dict);
 }
 
 /**
- * xmlDictReference:
- * @dict: the dictionnary
- *
  * Increment the reference counter of a dictionary
  *
- * Returns 0 in case of success and -1 in case of error
+ * @param dict  the dictionary
+ * @returns 0 in case of success and -1 in case of error
  */
 int
-xmlDictReference(xmlDictPtr dict) {
-    if (!xmlDictInitialized)
-        if (!xmlInitializeDict())
-            return(-1);
-
+xmlDictReference(xmlDict *dict) {
     if (dict == NULL) return -1;
-    xmlRMutexLock(xmlDictMutex);
+    xmlMutexLock(&xmlDictMutex);
     dict->ref_counter++;
-    xmlRMutexUnlock(xmlDictMutex);
+    xmlMutexUnlock(&xmlDictMutex);
     return(0);
 }
 
 /**
- * xmlDictGrow:
- * @dict: the dictionnary
- * @size: the new size of the dictionnary
+ * Free the hash `dict` and its contents. The userdata is
+ * deallocated with `f` if provided.
  *
- * resize the dictionnary
- *
- * Returns 0 in case of success, -1 in case of failure
- */
-static int
-xmlDictGrow(xmlDictPtr dict, int size) {
-    unsigned long key;
-    int oldsize, i;
-    xmlDictEntryPtr iter, next;
-    struct _xmlDictEntry *olddict;
-#ifdef DEBUG_GROW
-    unsigned long nbElem = 0;
-#endif
-  
-    if (dict == NULL)
-        return(-1);
-    if (size < 8)
-        return(-1);
-    if (size > 8 * 2048)
-        return(-1);
-
-    oldsize = dict->size;
-    olddict = dict->dict;
-    if (olddict == NULL)
-        return(-1);
-  
-    dict->dict = xmlMalloc(size * sizeof(xmlDictEntry));
-    if (dict->dict == NULL) {
-        dict->dict = olddict;
-        return(-1);
-    }
-    memset(dict->dict, 0, size * sizeof(xmlDictEntry));
-    dict->size = size;
-
-    /*  If the two loops are merged, there would be situations where
-        a new entry needs to allocated and data copied into it from 
-        the main dict. So instead, we run through the array twice, first
-        copying all the elements in the main array (where we can't get
-        conflicts) and then the rest, so we only free (and don't allocate)
-    */
-    for (i = 0; i < oldsize; i++) {
-        if (olddict[i].valid == 0) 
-            continue;
-        key = xmlDictComputeKey(olddict[i].name, olddict[i].len) % dict->size;
-        memcpy(&(dict->dict[key]), &(olddict[i]), sizeof(xmlDictEntry));
-        dict->dict[key].next = NULL;
-#ifdef DEBUG_GROW
-        nbElem++;
-#endif
-    }
-
-    for (i = 0; i < oldsize; i++) {
-        iter = olddict[i].next;
-        while (iter) {
-            next = iter->next;
-
-            /*
-             * put back the entry in the new dict
-             */
-
-            key = xmlDictComputeKey(iter->name, iter->len) % dict->size;
-            if (dict->dict[key].valid == 0) {
-                memcpy(&(dict->dict[key]), iter, sizeof(xmlDictEntry));
-                dict->dict[key].next = NULL;
-                dict->dict[key].valid = 1;
-                xmlFree(iter);
-            } else {
-                iter->next = dict->dict[key].next;
-                dict->dict[key].next = iter;
-            }
-
-#ifdef DEBUG_GROW
-            nbElem++;
-#endif
-
-            iter = next;
-        }
-    }
-
-    xmlFree(olddict);
-
-#ifdef DEBUG_GROW
-    xmlGenericError(xmlGenericErrorContext,
-            "xmlDictGrow : from %d to %d, %d elems\n", oldsize, size, nbElem);
-#endif
-
-    return(0);
-}
-
-/**
- * xmlDictFree:
- * @dict: the dictionnary
- *
- * Free the hash @dict and its contents. The userdata is
- * deallocated with @f if provided.
+ * @param dict  the dictionary
  */
 void
-xmlDictFree(xmlDictPtr dict) {
-    int i;
-    xmlDictEntryPtr iter;
-    xmlDictEntryPtr next;
-    int inside_dict = 0;
+xmlDictFree(xmlDict *dict) {
     xmlDictStringsPtr pool, nextp;
 
     if (dict == NULL)
-        return;
-
-    if (!xmlDictInitialized)
-        if (!xmlInitializeDict())
-            return;
+	return;
 
     /* decrement the counter, it may be shared by a parser and docs */
-    xmlRMutexLock(xmlDictMutex);
+    xmlMutexLock(&xmlDictMutex);
     dict->ref_counter--;
     if (dict->ref_counter > 0) {
-        xmlRMutexUnlock(xmlDictMutex);
+        xmlMutexUnlock(&xmlDictMutex);
         return;
     }
 
-    xmlRMutexUnlock(xmlDictMutex);
+    xmlMutexUnlock(&xmlDictMutex);
 
     if (dict->subdict != NULL) {
         xmlDictFree(dict->subdict);
     }
 
-    if (dict->dict) {
-        for(i = 0; ((i < dict->size) && (dict->nbElems > 0)); i++) {
-            iter = &(dict->dict[i]);
-            if (iter->valid == 0)
-                continue;
-            inside_dict = 1;
-            while (iter) {
-                next = iter->next;
-                if (!inside_dict)
-                    xmlFree(iter);
-                dict->nbElems--;
-                inside_dict = 0;
-                iter = next;
-            }
-            inside_dict = 0;
-        }
-        xmlFree(dict->dict);
+    if (dict->table) {
+	xmlFree(dict->table);
     }
     pool = dict->strings;
     while (pool != NULL) {
         nextp = pool->next;
-        xmlFree(pool);
-        pool = nextp;
+	xmlFree(pool);
+	pool = nextp;
     }
-    xmlFreeRMutex(dict->mutex);
     xmlFree(dict);
 }
 
 /**
- * xmlDictLookup:
- * @dict: the dictionnary
- * @name: the name of the userdata
- * @len: the length of the name, if -1 it is recomputed
+ * check if a string is owned by the dictionary
  *
- * Add the @name to the dictionnary @dict if not present.
- *
- * Returns the internal copy of the name or NULL in case of internal error
- */
-const xmlChar *
-xmlDictLookup(xmlDictPtr dict, const xmlChar *name, int len) {
-    unsigned long key, okey, nbi = 0;
-    xmlDictEntryPtr entry;
-    xmlDictEntryPtr insert;
-    const xmlChar *ret;
-
-    if ((dict == NULL) || (name == NULL))
-        return(NULL);
-
-    if (len < 0)
-        len = xmlStrlen(name);
-
-    /*
-     * Check for duplicate and insertion location.
-     */
-    okey = xmlDictComputeKey(name, len);
-    key = okey % dict->size;
-    if (dict->dict[key].valid == 0) {
-        insert = NULL;
-    } else {
-        for (insert = &(dict->dict[key]); insert->next != NULL;
-             insert = insert->next) {
-#ifdef __GNUC__
-            if (insert->len == len) {
-                if (!memcmp(insert->name, name, len))
-                    return(insert->name);
-            }
-#else
-            if ((insert->len == len) &&
-                (!xmlStrncmp(insert->name, name, len)))
-                return(insert->name);
-#endif
-            nbi++;
-        }
-#ifdef __GNUC__
-        if (insert->len == len) {
-            if (!memcmp(insert->name, name, len))
-                return(insert->name);
-        }
-#else
-        if ((insert->len == len) &&
-            (!xmlStrncmp(insert->name, name, len)))
-            return(insert->name);
-#endif
-    }
-
-    if (dict->subdict) {
-        key = okey % dict->subdict->size;
-        if (dict->subdict->dict[key].valid != 0) {
-            xmlDictEntryPtr tmp;
-
-            for (tmp = &(dict->subdict->dict[key]); tmp->next != NULL;
-                 tmp = tmp->next) {
-#ifdef __GNUC__
-                if (tmp->len == len) {
-                    if (!memcmp(tmp->name, name, len))
-                        return(tmp->name);
-                }
-#else
-                if ((tmp->len == len) &&
-                    (!xmlStrncmp(tmp->name, name, len)))
-                    return(tmp->name);
-#endif
-                nbi++;
-            }
-#ifdef __GNUC__
-            if (tmp->len == len) {
-                if (!memcmp(tmp->name, name, len))
-                    return(tmp->name);
-            }
-#else
-            if ((tmp->len == len) &&
-                (!xmlStrncmp(tmp->name, name, len)))
-                return(tmp->name);
-#endif
-        }
-        key = okey % dict->size;
-    }
-
-    ret = xmlDictAddString(dict, name, len);
-    if (ret == NULL)
-        return(NULL);
-    if (insert == NULL) {
-        entry = &(dict->dict[key]);
-    } else {
-        entry = xmlMalloc(sizeof(xmlDictEntry));
-        if (entry == NULL)
-             return(NULL);
-    }
-    entry->name = ret;
-    entry->len = len;
-    entry->next = NULL;
-    entry->valid = 1;
-
-
-    if (insert != NULL) 
-        insert->next = entry;
-
-    dict->nbElems++;
-
-    if ((nbi > MAX_HASH_LEN) &&
-        (dict->size <= ((MAX_DICT_HASH / 2) / MAX_HASH_LEN)))
-        xmlDictGrow(dict, MAX_HASH_LEN * 2 * dict->size);
-    /* Note that entry may have been freed at this point by xmlDictGrow */
-
-    return(ret);
-}
-
-/**
- * xmlDictExists:
- * @dict: the dictionnary
- * @name: the name of the userdata
- * @len: the length of the name, if -1 it is recomputed
- *
- * Check if the @name exists in the dictionnary @dict.
- *
- * Returns the internal copy of the name or NULL if not found.
- */
-const xmlChar *
-xmlDictExists(xmlDictPtr dict, const xmlChar *name, int len) {
-    unsigned long key, okey, nbi = 0;
-    xmlDictEntryPtr insert;
-
-    if ((dict == NULL) || (name == NULL))
-        return(NULL);
-
-    if (len < 0)
-        len = xmlStrlen(name);
-
-    /*
-     * Check for duplicate and insertion location.
-     */
-    okey = xmlDictComputeKey(name, len);
-    key = okey % dict->size;
-    if (dict->dict[key].valid == 0) {
-        insert = NULL;
-    } else {
-        for (insert = &(dict->dict[key]); insert->next != NULL;
-             insert = insert->next) {
-#ifdef __GNUC__
-            if (insert->len == len) {
-                if (!memcmp(insert->name, name, len))
-                    return(insert->name);
-            }
-#else
-            if ((insert->len == len) &&
-                (!xmlStrncmp(insert->name, name, len)))
-                return(insert->name);
-#endif
-            nbi++;
-        }
-#ifdef __GNUC__
-        if (insert->len == len) {
-            if (!memcmp(insert->name, name, len))
-                return(insert->name);
-        }
-#else
-        if ((insert->len == len) &&
-            (!xmlStrncmp(insert->name, name, len)))
-            return(insert->name);
-#endif
-    }
-
-    if (dict->subdict) {
-        key = okey % dict->subdict->size;
-        if (dict->subdict->dict[key].valid != 0) {
-            xmlDictEntryPtr tmp;
-
-            for (tmp = &(dict->subdict->dict[key]); tmp->next != NULL;
-                 tmp = tmp->next) {
-#ifdef __GNUC__
-                if (tmp->len == len) {
-                    if (!memcmp(tmp->name, name, len))
-                        return(tmp->name);
-                }
-#else
-                if ((tmp->len == len) &&
-                    (!xmlStrncmp(tmp->name, name, len)))
-                    return(tmp->name);
-#endif
-                nbi++;
-            }
-#ifdef __GNUC__
-            if (tmp->len == len) {
-                if (!memcmp(tmp->name, name, len))
-                    return(tmp->name);
-            }
-#else
-            if ((tmp->len == len) &&
-                (!xmlStrncmp(tmp->name, name, len)))
-                return(tmp->name);
-#endif
-        }
-        key = okey % dict->size;
-    }
-
-    /* not found */
-    return(NULL);
-}
-
-/**
- * xmlDictQLookup:
- * @dict: the dictionnary
- * @prefix: the prefix 
- * @name: the name
- *
- * Add the QName @prefix:@name to the hash @dict if not present.
- *
- * Returns the internal copy of the QName or NULL in case of internal error
- */
-const xmlChar *
-xmlDictQLookup(xmlDictPtr dict, const xmlChar *prefix, const xmlChar *name) {
-    unsigned long okey, key, nbi = 0;
-    xmlDictEntryPtr entry;
-    xmlDictEntryPtr insert;
-    const xmlChar *ret;
-    int len;
-
-    if ((dict == NULL) || (name == NULL))
-        return(NULL);
-
-    len = xmlStrlen(name);
-    if (prefix != NULL)
-        len += 1 + xmlStrlen(prefix);
-
-    /*
-     * Check for duplicate and insertion location.
-     */
-    okey = xmlDictComputeQKey(prefix, name, len);
-    key = okey % dict->size;
-    if (dict->dict[key].valid == 0) {
-        insert = NULL;
-    } else {
-        for (insert = &(dict->dict[key]); insert->next != NULL;
-             insert = insert->next) {
-            if ((insert->len == len) &&
-                (xmlStrQEqual(prefix, name, insert->name)))
-                return(insert->name);
-            nbi++;
-        }
-        if ((insert->len == len) &&
-            (xmlStrQEqual(prefix, name, insert->name)))
-            return(insert->name);
-    }
-
-    if (dict->subdict) {
-        key = okey % dict->subdict->size;
-        if (dict->subdict->dict[key].valid != 0) {
-            xmlDictEntryPtr tmp;
-            for (tmp = &(dict->subdict->dict[key]); tmp->next != NULL;
-                 tmp = tmp->next) {
-                if ((tmp->len == len) &&
-                    (xmlStrQEqual(prefix, name, tmp->name)))
-                    return(tmp->name);
-                nbi++;
-            }
-            if ((tmp->len == len) &&
-                (xmlStrQEqual(prefix, name, tmp->name)))
-                return(tmp->name);
-        }
-        key = okey % dict->size;
-    }
-
-    ret = xmlDictAddQString(dict, prefix, name, len);
-    if (ret == NULL)
-        return(NULL);
-    if (insert == NULL) {
-        entry = &(dict->dict[key]);
-    } else {
-        entry = xmlMalloc(sizeof(xmlDictEntry));
-        if (entry == NULL)
-             return(NULL);
-    }
-    entry->name = ret;
-    entry->len = len;
-    entry->next = NULL;
-    entry->valid = 1;
-
-    if (insert != NULL) 
-        insert->next = entry;
-
-    dict->nbElems++;
-
-    if ((nbi > MAX_HASH_LEN) &&
-        (dict->size <= ((MAX_DICT_HASH / 2) / MAX_HASH_LEN)))
-        xmlDictGrow(dict, MAX_HASH_LEN * 2 * dict->size);
-    /* Note that entry may have been freed at this point by xmlDictGrow */
-
-    return(ret);
-}
-
-/**
- * xmlDictOwns:
- * @dict: the dictionnary
- * @str: the string
- *
- * check if a string is owned by the disctionary
- *
- * Returns 1 if true, 0 if false and -1 in case of error
+ * @param dict  the dictionary
+ * @param str  the string
+ * @returns 1 if true, 0 if false and -1 in case of error
  * -1 in case of error
  */
 int
-xmlDictOwns(xmlDictPtr dict, const xmlChar *str) {
+xmlDictOwns(xmlDict *dict, const xmlChar *str) {
     xmlDictStringsPtr pool;
 
     if ((dict == NULL) || (str == NULL))
-        return(-1);
+	return(-1);
     pool = dict->strings;
     while (pool != NULL) {
         if ((str >= &pool->array[0]) && (str <= pool->free))
-            return(1);
-        pool = pool->next;
+	    return(1);
+	pool = pool->next;
     }
     if (dict->subdict)
         return(xmlDictOwns(dict->subdict, str));
@@ -879,23 +385,653 @@ xmlDictOwns(xmlDictPtr dict, const xmlChar *str) {
 }
 
 /**
- * xmlDictSize:
- * @dict: the dictionnary
+ * Query the number of elements installed in the hash `dict`.
  *
- * Query the number of elements installed in the hash @dict.
- *
- * Returns the number of elements in the dictionnary or
+ * @param dict  the dictionary
+ * @returns the number of elements in the dictionary or
  * -1 in case of error
  */
 int
-xmlDictSize(xmlDictPtr dict) {
+xmlDictSize(xmlDict *dict) {
     if (dict == NULL)
-        return(-1);
+	return(-1);
     if (dict->subdict)
         return(dict->nbElems + dict->subdict->nbElems);
     return(dict->nbElems);
 }
 
+/**
+ * Set a size limit for the dictionary
+ * Added in 2.9.0
+ *
+ * @param dict  the dictionary
+ * @param limit  the limit in bytes
+ * @returns the previous limit of the dictionary or 0
+ */
+size_t
+xmlDictSetLimit(xmlDict *dict, size_t limit) {
+    size_t ret;
 
-#define bottom_dict
-#include "elfgcchack.h"
+    if (dict == NULL)
+	return(0);
+    ret = dict->limit;
+    dict->limit = limit;
+    return(ret);
+}
+
+/**
+ * Get how much memory is used by a dictionary for strings
+ * Added in 2.9.0
+ *
+ * @param dict  the dictionary
+ * @returns the amount of strings allocated
+ */
+size_t
+xmlDictGetUsage(xmlDict *dict) {
+    xmlDictStringsPtr pool;
+    size_t limit = 0;
+
+    if (dict == NULL)
+	return(0);
+    pool = dict->strings;
+    while (pool != NULL) {
+        limit += pool->size;
+	pool = pool->next;
+    }
+    return(limit);
+}
+
+/*****************************************************************
+ *
+ * The code below was rewritten and is additionally licensed under
+ * the main license in file 'Copyright'.
+ *
+ *****************************************************************/
+
+ATTRIBUTE_NO_SANITIZE_INTEGER
+static unsigned
+xmlDictHashName(unsigned seed, const xmlChar* data, size_t maxLen,
+                size_t *plen) {
+    unsigned h1, h2;
+    size_t i;
+
+    HASH_INIT(h1, h2, seed);
+
+    for (i = 0; i < maxLen && data[i]; i++) {
+        HASH_UPDATE(h1, h2, data[i]);
+    }
+
+    HASH_FINISH(h1, h2);
+
+    *plen = i;
+    return(h2 | MAX_HASH_SIZE);
+}
+
+ATTRIBUTE_NO_SANITIZE_INTEGER
+static unsigned
+xmlDictHashQName(unsigned seed, const xmlChar *prefix, const xmlChar *name,
+                 size_t *pplen, size_t *plen) {
+    unsigned h1, h2;
+    size_t i;
+
+    HASH_INIT(h1, h2, seed);
+
+    for (i = 0; prefix[i] != 0; i++) {
+        HASH_UPDATE(h1, h2, prefix[i]);
+    }
+    *pplen = i;
+
+    HASH_UPDATE(h1, h2, ':');
+
+    for (i = 0; name[i] != 0; i++) {
+        HASH_UPDATE(h1, h2, name[i]);
+    }
+    *plen = i;
+
+    HASH_FINISH(h1, h2);
+
+    /*
+     * Always set the upper bit of hash values since 0 means an unoccupied
+     * bucket.
+     */
+    return(h2 | MAX_HASH_SIZE);
+}
+
+/**
+ * Compute the hash value of a C string.
+ *
+ * @param dict  dictionary
+ * @param string  C string
+ * @returns the hash value.
+ */
+unsigned
+xmlDictComputeHash(const xmlDict *dict, const xmlChar *string) {
+    size_t len;
+    return(xmlDictHashName(dict->seed, string, SIZE_MAX, &len));
+}
+
+#define HASH_ROL31(x,n) ((x) << (n) | ((x) & 0x7FFFFFFF) >> (31 - (n)))
+
+/**
+ * Combine two hash values.
+ *
+ * @param v1  first hash value
+ * @param v2  second hash value
+ * @returns the combined hash value.
+ */
+ATTRIBUTE_NO_SANITIZE_INTEGER
+unsigned
+xmlDictCombineHash(unsigned v1, unsigned v2) {
+    /*
+     * The upper bit of hash values is always set, so we have to operate on
+     * 31-bit hashes here.
+     */
+    v1 ^= v2;
+    v1 += HASH_ROL31(v2, 5);
+
+    return((v1 & 0xFFFFFFFF) | 0x80000000);
+}
+
+/**
+ * Try to find a matching hash table entry. If an entry was found, set
+ * `found` to 1 and return the entry. Otherwise, set `found` to 0 and return
+ * the location where a new entry should be inserted.
+ *
+ * @param dict  dict
+ * @param prefix  optional QName prefix
+ * @param name  string
+ * @param len  length of string
+ * @param hashValue  valid hash value of string
+ * @param pfound  result of search
+ */
+ATTRIBUTE_NO_SANITIZE_INTEGER
+static xmlDictEntry *
+xmlDictFindEntry(const xmlDict *dict, const xmlChar *prefix,
+                 const xmlChar *name, int len, unsigned hashValue,
+                 int *pfound) {
+    xmlDictEntry *entry;
+    unsigned mask, pos, displ;
+    int found = 0;
+
+    mask = dict->size - 1;
+    pos = hashValue & mask;
+    entry = &dict->table[pos];
+
+    if (entry->hashValue != 0) {
+        /*
+         * Robin hood hashing: abort if the displacement of the entry
+         * is smaller than the displacement of the key we look for.
+         * This also stops at the correct position when inserting.
+         */
+        displ = 0;
+
+        do {
+            if (entry->hashValue == hashValue) {
+                if (prefix == NULL) {
+                    /*
+                     * name is not necessarily null-terminated.
+                     */
+                    if ((strncmp((const char *) entry->name,
+                                 (const char *) name, len) == 0) &&
+                        (entry->name[len] == 0)) {
+                        found = 1;
+                        break;
+                    }
+                } else {
+                    if (xmlStrQEqual(prefix, name, entry->name)) {
+                        found = 1;
+                        break;
+                    }
+                }
+            }
+
+            displ++;
+            pos++;
+            entry++;
+            if ((pos & mask) == 0)
+                entry = dict->table;
+        } while ((entry->hashValue != 0) &&
+                 (((pos - entry->hashValue) & mask) >= displ));
+    }
+
+    *pfound = found;
+    return(entry);
+}
+
+/**
+ * Resize the dictionary hash table.
+ *
+ * @param dict  dictionary
+ * @param size  new size of the dictionary
+ * @returns 0 in case of success, -1 if a memory allocation failed.
+ */
+static int
+xmlDictGrow(xmlDictPtr dict, unsigned size) {
+    const xmlDictEntry *oldentry, *oldend, *end;
+    xmlDictEntry *table;
+    unsigned oldsize, i;
+
+    /* Add 0 to avoid spurious -Wtype-limits warning on 64-bit GCC */
+    if ((size_t) size + 0 > SIZE_MAX / sizeof(table[0]))
+        return(-1);
+    table = xmlMalloc(size * sizeof(table[0]));
+    if (table == NULL)
+        return(-1);
+    memset(table, 0, size * sizeof(table[0]));
+
+    oldsize = dict->size;
+    if (oldsize == 0)
+        goto done;
+
+    oldend = &dict->table[oldsize];
+    end = &table[size];
+
+    /*
+     * Robin Hood sorting order is maintained if we
+     *
+     * - compute dict indices with modulo
+     * - resize by an integer factor
+     * - start to copy from the beginning of a probe sequence
+     */
+    oldentry = dict->table;
+    while (oldentry->hashValue != 0) {
+        if (++oldentry >= oldend)
+            oldentry = dict->table;
+    }
+
+    for (i = 0; i < oldsize; i++) {
+        if (oldentry->hashValue != 0) {
+            xmlDictEntry *entry = &table[oldentry->hashValue & (size - 1)];
+
+            while (entry->hashValue != 0) {
+                if (++entry >= end)
+                    entry = table;
+            }
+            *entry = *oldentry;
+        }
+
+        if (++oldentry >= oldend)
+            oldentry = dict->table;
+    }
+
+    xmlFree(dict->table);
+
+done:
+    dict->table = table;
+    dict->size = size;
+
+    return(0);
+}
+
+/**
+ * Internal lookup and update function.
+ *
+ * @param dict  dict
+ * @param prefix  optional QName prefix
+ * @param name  string
+ * @param maybeLen  length of string or -1 if unknown
+ * @param update  whether the string should be added
+ */
+ATTRIBUTE_NO_SANITIZE_INTEGER
+static const xmlDictEntry *
+xmlDictLookupInternal(xmlDict *dict, const xmlChar *prefix,
+                      const xmlChar *name, int maybeLen, int update) {
+    xmlDictEntry *entry = NULL;
+    const xmlChar *ret;
+    unsigned hashValue, newSize;
+    size_t maxLen, len, plen, klen;
+    int found = 0;
+
+    if ((dict == NULL) || (name == NULL))
+	return(NULL);
+
+    maxLen = (maybeLen < 0) ? SIZE_MAX : (size_t) maybeLen;
+
+    if (prefix == NULL) {
+        hashValue = xmlDictHashName(dict->seed, name, maxLen, &len);
+        if (len > INT_MAX / 2)
+            return(NULL);
+        klen = len;
+    } else {
+        hashValue = xmlDictHashQName(dict->seed, prefix, name, &plen, &len);
+        if ((len > INT_MAX / 2) || (plen >= INT_MAX / 2 - len))
+            return(NULL);
+        klen = plen + 1 + len;
+    }
+
+    if ((dict->limit > 0) && (klen >= dict->limit))
+        return(NULL);
+
+    /*
+     * Check for an existing entry
+     */
+    if (dict->size == 0) {
+        newSize = MIN_HASH_SIZE;
+    } else {
+        entry = xmlDictFindEntry(dict, prefix, name, klen, hashValue, &found);
+        if (found)
+            return(entry);
+
+        if (dict->nbElems + 1 > dict->size / MAX_FILL_DENOM * MAX_FILL_NUM) {
+            if (dict->size >= MAX_HASH_SIZE)
+                return(NULL);
+            newSize = dict->size * 2;
+        } else {
+            newSize = 0;
+        }
+    }
+
+    if ((dict->subdict != NULL) && (dict->subdict->size > 0)) {
+        xmlDictEntry *subEntry;
+        unsigned subHashValue;
+
+        if (prefix == NULL)
+            subHashValue = xmlDictHashName(dict->subdict->seed, name, len,
+                                           &len);
+        else
+            subHashValue = xmlDictHashQName(dict->subdict->seed, prefix, name,
+                                            &plen, &len);
+        subEntry = xmlDictFindEntry(dict->subdict, prefix, name, klen,
+                                    subHashValue, &found);
+        if (found)
+            return(subEntry);
+    }
+
+    if (!update)
+        return(NULL);
+
+    /*
+     * Grow the hash table if needed
+     */
+    if (newSize > 0) {
+        unsigned mask, displ, pos;
+
+        if (xmlDictGrow(dict, newSize) != 0)
+            return(NULL);
+
+        /*
+         * Find new entry
+         */
+        mask = dict->size - 1;
+        displ = 0;
+        pos = hashValue & mask;
+        entry = &dict->table[pos];
+
+        while ((entry->hashValue != 0) &&
+               ((pos - entry->hashValue) & mask) >= displ) {
+            displ++;
+            pos++;
+            entry++;
+            if ((pos & mask) == 0)
+                entry = dict->table;
+        }
+    }
+
+    if (prefix == NULL)
+        ret = xmlDictAddString(dict, name, len);
+    else
+        ret = xmlDictAddQString(dict, prefix, plen, name, len);
+    if (ret == NULL)
+        return(NULL);
+
+    /*
+     * Shift the remainder of the probe sequence to the right
+     */
+    if (entry->hashValue != 0) {
+        const xmlDictEntry *end = &dict->table[dict->size];
+        const xmlDictEntry *cur = entry;
+
+        do {
+            cur++;
+            if (cur >= end)
+                cur = dict->table;
+        } while (cur->hashValue != 0);
+
+        if (cur < entry) {
+            /*
+             * If we traversed the end of the buffer, handle the part
+             * at the start of the buffer.
+             */
+            memmove(&dict->table[1], dict->table,
+                    (char *) cur - (char *) dict->table);
+            cur = end - 1;
+            dict->table[0] = *cur;
+        }
+
+        memmove(&entry[1], entry, (char *) cur - (char *) entry);
+    }
+
+    /*
+     * Populate entry
+     */
+    entry->hashValue = hashValue;
+    entry->name = ret;
+
+    dict->nbElems++;
+
+    return(entry);
+}
+
+/**
+ * Lookup a string and add it to the dictionary if it wasn't found.
+ *
+ * @param dict  dictionary
+ * @param name  string key
+ * @param len  length of the key, if -1 it is recomputed
+ * @returns the interned copy of the string or NULL if a memory allocation
+ * failed.
+ */
+const xmlChar *
+xmlDictLookup(xmlDict *dict, const xmlChar *name, int len) {
+    const xmlDictEntry *entry;
+
+    entry = xmlDictLookupInternal(dict, NULL, name, len, 1);
+    if (entry == NULL)
+        return(NULL);
+    return(entry->name);
+}
+
+/**
+ * Lookup a dictionary entry and add the string to the dictionary if
+ * it wasn't found.
+ *
+ * @param dict  dictionary
+ * @param name  string key
+ * @param len  length of the key, if -1 it is recomputed
+ * @returns the dictionary entry.
+ */
+xmlHashedString
+xmlDictLookupHashed(xmlDict *dict, const xmlChar *name, int len) {
+    const xmlDictEntry *entry;
+    xmlHashedString ret;
+
+    entry = xmlDictLookupInternal(dict, NULL, name, len, 1);
+
+    if (entry == NULL) {
+        ret.name = NULL;
+        ret.hashValue = 0;
+    } else {
+        ret = *entry;
+    }
+
+    return(ret);
+}
+
+/**
+ * Check if a string exists in the dictionary.
+ *
+ * @param dict  the dictionary
+ * @param name  the name of the userdata
+ * @param len  the length of the name, if -1 it is recomputed
+ * @returns the internal copy of the name or NULL if not found.
+ */
+const xmlChar *
+xmlDictExists(xmlDict *dict, const xmlChar *name, int len) {
+    const xmlDictEntry *entry;
+
+    entry = xmlDictLookupInternal(dict, NULL, name, len, 0);
+    if (entry == NULL)
+        return(NULL);
+    return(entry->name);
+}
+
+/**
+ * Lookup the QName `prefix:name` and add it to the dictionary if
+ * it wasn't found.
+ *
+ * @param dict  the dictionary
+ * @param prefix  the prefix
+ * @param name  the name
+ * @returns the interned copy of the string or NULL if a memory allocation
+ * failed.
+ */
+const xmlChar *
+xmlDictQLookup(xmlDict *dict, const xmlChar *prefix, const xmlChar *name) {
+    const xmlDictEntry *entry;
+
+    entry = xmlDictLookupInternal(dict, prefix, name, -1, 1);
+    if (entry == NULL)
+        return(NULL);
+    return(entry->name);
+}
+
+/*
+ * Pseudo-random generator
+ */
+
+#ifdef _WIN32
+  #define WIN32_LEAN_AND_MEAN
+  #include <windows.h>
+  #include <bcrypt.h>
+#else
+  #if HAVE_DECL_GETENTROPY
+    /* POSIX 2024 */
+    #include <unistd.h>
+    /* Older platforms */
+    #include <sys/random.h>
+  #endif
+  #include <time.h>
+#endif
+
+static xmlMutex xmlRngMutex;
+
+static unsigned globalRngState[2];
+
+/*
+ *
+ * Initialize the PRNG.
+ */
+ATTRIBUTE_NO_SANITIZE_INTEGER
+void
+xmlInitRandom(void) {
+    xmlInitMutex(&xmlRngMutex);
+
+    {
+#ifdef _WIN32
+        NTSTATUS status;
+
+        /*
+         * You can find many (recent as of 2025) discussions how
+         * to get a pseudo-random seed on Windows in projects like
+         * Golang, Rust, Chromium and Firefox.
+         *
+         * TODO: Support ProcessPrng available since Windows 10.
+         */
+        status = BCryptGenRandom(NULL, (unsigned char *) globalRngState,
+                                 sizeof(globalRngState),
+                                 BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+        if (!BCRYPT_SUCCESS(status))
+            xmlAbort("libxml2: BCryptGenRandom failed with error code %lu\n",
+                     GetLastError());
+#else
+        int var;
+
+#if HAVE_DECL_GETENTROPY
+        while (1) {
+            if (getentropy(globalRngState, sizeof(globalRngState)) == 0)
+                return;
+
+            /*
+             * This most likely means that libxml2 was compiled on
+             * a system supporting certain system calls and is running
+             * on a system that doesn't support these calls, as can
+             * be the case on Linux.
+             */
+            if (errno == ENOSYS)
+                break;
+
+            /*
+             * We really don't want to fallback to the unsafe PRNG
+             * for possibly accidental reasons, so we abort on any
+             * unknown error.
+             */
+            if (errno != EINTR)
+                xmlAbort("libxml2: getentropy failed with error code %d\n",
+                         errno);
+        }
+#endif
+
+        /*
+         * TODO: Fallback to /dev/urandom for older POSIX systems.
+         */
+        globalRngState[0] =
+                (unsigned) time(NULL) ^
+                HASH_ROL((unsigned) ((size_t) &xmlInitRandom & 0xFFFFFFFF), 8);
+        globalRngState[1] =
+                HASH_ROL((unsigned) ((size_t) &xmlRngMutex & 0xFFFFFFFF), 16) ^
+                HASH_ROL((unsigned) ((size_t) &var & 0xFFFFFFFF), 24);
+#endif
+    }
+}
+
+/*
+ *
+ * Clean up PRNG globals.
+ */
+void
+xmlCleanupRandom(void) {
+    xmlCleanupMutex(&xmlRngMutex);
+}
+
+ATTRIBUTE_NO_SANITIZE_INTEGER
+static unsigned
+xoroshiro64ss(unsigned *s) {
+    unsigned s0 = s[0];
+    unsigned s1 = s[1];
+    unsigned result = HASH_ROL(s0 * 0x9E3779BB, 5) * 5;
+
+    s1 ^= s0;
+    s[0] = HASH_ROL(s0, 26) ^ s1 ^ (s1 << 9);
+    s[1] = HASH_ROL(s1, 13);
+
+    return(result & 0xFFFFFFFF);
+}
+
+/*
+ *
+ * Generate a pseudo-random value using the global PRNG.
+ *
+ * @returns a random value.
+ */
+unsigned
+xmlGlobalRandom(void) {
+    unsigned ret;
+
+    xmlMutexLock(&xmlRngMutex);
+    ret = xoroshiro64ss(globalRngState);
+    xmlMutexUnlock(&xmlRngMutex);
+
+    return(ret);
+}
+
+/*
+ *
+ * Generate a pseudo-random value using the thread-local PRNG.
+ *
+ * @returns a random value.
+ */
+unsigned
+xmlRandom(void) {
+    return(xoroshiro64ss(xmlGetLocalRngState()));
+}
+

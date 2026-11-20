@@ -1,360 +1,240 @@
 /**
- * threads.c: set of generic threading related routines 
+ * threads.c: set of generic threading related routines
  *
  * See Copyright for the status of this software.
  *
- * Gary Pennington <Gary.Pennington@uk.sun.com>
- * daniel@veillard.com
+ * Author: Gary Pennington, Daniel Veillard
  */
 
 #define IN_LIBXML
 #include "libxml.h"
 
 #include <string.h>
+#include <stdarg.h>
+#include <stdlib.h>
 
 #include <libxml/threads.h>
-#include <libxml/globals.h>
-
-#ifndef LIBXML_THREAD_ENABLED
-#ifdef HAVE_PTHREAD_H
-#undef HAVE_PTHREAD_H
+#include <libxml/parser.h>
+#ifdef LIBXML_CATALOG_ENABLED
+#include <libxml/catalog.h>
 #endif
-#ifdef HAVE_WIN32_THREADS
-#undef HAVE_WIN32_THREADS
+#ifdef LIBXML_RELAXNG_ENABLED
+#include <libxml/relaxng.h>
 #endif
-#endif
-
-#ifdef HAVE_SYS_TYPES_H
-#include <sys/types.h>
-#endif
-#ifdef HAVE_UNISTD_H
-#include <unistd.h>
-#endif
-#ifdef HAVE_STDLIB_H
-#include <stdlib.h>
-#endif
-#ifdef HAVE_PTHREAD_H
-#include <pthread.h>
-#endif
-
-#ifdef HAVE_WIN32_THREADS
-#include <windows.h>
-#ifndef HAVE_COMPILER_TLS
-#include <process.h>
-#endif
-#endif
-
-#ifdef HAVE_BEOS_THREADS
-#include <OS.h>
-#include <TLS.h>
+#ifdef LIBXML_SCHEMAS_ENABLED
+#include <libxml/xmlschemastypes.h>
 #endif
 
 #if defined(SOLARIS)
 #include <note.h>
 #endif
 
-/* #define DEBUG_THREADS */
-
-#ifdef HAVE_PTHREAD_H
-
-static int libxml_is_threaded = -1;
-#ifdef __GNUC__
-#ifdef linux
-#if (__GNUC__ == 3 && __GNUC_MINOR__ >= 3) || (__GNUC__ > 3)
-extern int pthread_once (pthread_once_t *__once_control,
-                         void (*__init_routine) (void))
-           __attribute((weak));
-extern void *pthread_getspecific (pthread_key_t __key)
-           __attribute((weak));
-extern int pthread_setspecific (pthread_key_t __key,
-                                __const void *__pointer)
-           __attribute((weak));
-extern int pthread_key_create (pthread_key_t *__key,
-                               void (*__destr_function) (void *))
-           __attribute((weak));
-extern int pthread_mutex_init ()
-           __attribute((weak));
-extern int pthread_mutex_destroy ()
-           __attribute((weak));
-extern int pthread_mutex_lock ()
-           __attribute((weak));
-extern int pthread_mutex_unlock ()
-           __attribute((weak));
-extern int pthread_cond_init ()
-           __attribute((weak));
-extern int pthread_equal ()
-           __attribute((weak));
-extern pthread_t pthread_self ()
-           __attribute((weak));
-extern int pthread_key_create ()
-           __attribute((weak));
-extern int pthread_cond_signal ()
-           __attribute((weak));
-#endif
-#endif /* linux */
-#endif /* __GNUC__ */
-#endif /* HAVE_PTHREAD_H */
+#include "private/cata.h"
+#include "private/dict.h"
+#include "private/enc.h"
+#include "private/error.h"
+#include "private/globals.h"
+#include "private/io.h"
+#include "private/memory.h"
+#include "private/threads.h"
+#include "private/xpath.h"
 
 /*
  * TODO: this module still uses malloc/free and not xmlMalloc/xmlFree
- *       to avoid some crazyness since xmlMalloc/xmlFree may actually
+ *       to avoid some craziness since xmlMalloc/xmlFree may actually
  *       be hosted on allocated blocks needing them for the allocation ...
  */
 
-/*
- * xmlMutex are a simple mutual exception locks
- */
-struct _xmlMutex {
-#ifdef HAVE_PTHREAD_H
-    pthread_mutex_t lock;
-#elif defined HAVE_WIN32_THREADS
-    HANDLE mutex;
-#elif defined HAVE_BEOS_THREADS
-        sem_id sem;
-        thread_id tid;
-#else
-    int empty;
-#endif
-};
-
-/*
- * xmlRMutex are reentrant mutual exception locks
- */
-struct _xmlRMutex {
-#ifdef HAVE_PTHREAD_H
-    pthread_mutex_t lock;
-    unsigned int    held;
-    unsigned int    waiters;
-    pthread_t       tid;
-    pthread_cond_t  cv;
-#elif defined HAVE_WIN32_THREADS
-    CRITICAL_SECTION cs;
-    unsigned int count;
-#elif defined HAVE_BEOS_THREADS
-        xmlMutexPtr lock;
-        thread_id tid;
-        int32 count;
-#else
-    int empty;
-#endif
-};
-/*
- * This module still has some internal static data.
- *   - xmlLibraryLock a global lock
- *   - globalkey used for per-thread data
- */
-
-#ifdef HAVE_PTHREAD_H
-static pthread_key_t    globalkey;
-static pthread_t        mainthread;
-static pthread_once_t once_control = PTHREAD_ONCE_INIT;
-#elif defined HAVE_WIN32_THREADS
-#if defined(HAVE_COMPILER_TLS)
-static __declspec(thread) xmlGlobalState tlstate;
-static __declspec(thread) int tlstate_inited = 0;
-#else /* HAVE_COMPILER_TLS */
-static DWORD globalkey = TLS_OUT_OF_INDEXES;
-#endif /* HAVE_COMPILER_TLS */
-static DWORD mainthread;
-static struct
-{
-    DWORD done;
-    DWORD control;
-} run_once = { 0, 0 };
-/* endif HAVE_WIN32_THREADS */
-#elif defined HAVE_BEOS_THREADS
-int32 globalkey = 0;
-thread_id mainthread = 0;
-int32 run_once_init = 0;
-#endif
-
-static xmlRMutexPtr     xmlLibraryLock = NULL;
-#ifdef LIBXML_THREAD_ENABLED
-static void xmlOnceInit(void);
-#endif
+static xmlRMutex xmlLibraryLock;
 
 /**
- * xmlNewMutex:
+ * Initialize a mutex.
  *
- * xmlNewMutex() is used to allocate a libxml2 token struct for use in
+ * @param mutex  the mutex
+ */
+void
+xmlInitMutex(xmlMutex *mutex)
+{
+#ifdef HAVE_POSIX_THREADS
+    pthread_mutex_init(&mutex->lock, NULL);
+#elif defined HAVE_WIN32_THREADS
+    InitializeCriticalSection(&mutex->cs);
+#else
+    (void) mutex;
+#endif
+}
+
+/**
+ * #xmlNewMutex is used to allocate a libxml2 token struct for use in
  * synchronizing access to data.
  *
- * Returns a new simple mutex pointer or NULL in case of error
+ * @returns a new simple mutex pointer or NULL in case of error
  */
-xmlMutexPtr
+xmlMutex *
 xmlNewMutex(void)
 {
     xmlMutexPtr tok;
 
-    if ((tok = malloc(sizeof(xmlMutex))) == NULL)
+    tok = malloc(sizeof(xmlMutex));
+    if (tok == NULL)
         return (NULL);
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded != 0)
-        pthread_mutex_init(&tok->lock, NULL);
-#elif defined HAVE_WIN32_THREADS
-    tok->mutex = CreateMutex(NULL, FALSE, NULL);
-#elif defined HAVE_BEOS_THREADS
-        if ((tok->sem = create_sem(1, "xmlMutex")) < B_OK) {
-                free(tok);
-                return NULL;
-        }
-        tok->tid = -1;
-#endif
+    xmlInitMutex(tok);
     return (tok);
 }
 
 /**
- * xmlFreeMutex:
- * @tok:  the simple mutex
+ * Reclaim resources associated with a mutex.
  *
- * xmlFreeMutex() is used to reclaim resources associated with a libxml2 token
- * struct.
+ * @param mutex  the simple mutex
  */
 void
-xmlFreeMutex(xmlMutexPtr tok)
+xmlCleanupMutex(xmlMutex *mutex)
 {
-    if (tok == NULL) return;
-
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded != 0)
-        pthread_mutex_destroy(&tok->lock);
+#ifdef HAVE_POSIX_THREADS
+    pthread_mutex_destroy(&mutex->lock);
 #elif defined HAVE_WIN32_THREADS
-    CloseHandle(tok->mutex);
-#elif defined HAVE_BEOS_THREADS
-        delete_sem(tok->sem);
+    DeleteCriticalSection(&mutex->cs);
+#else
+    (void) mutex;
 #endif
+}
+
+/**
+ * Free a mutex.
+ *
+ * @param tok  the simple mutex
+ */
+void
+xmlFreeMutex(xmlMutex *tok)
+{
+    if (tok == NULL)
+        return;
+
+    xmlCleanupMutex(tok);
     free(tok);
 }
 
 /**
- * xmlMutexLock:
- * @tok:  the simple mutex
+ * #xmlMutexLock is used to lock a libxml2 token.
  *
- * xmlMutexLock() is used to lock a libxml2 token.
+ * @param tok  the simple mutex
  */
 void
-xmlMutexLock(xmlMutexPtr tok)
+xmlMutexLock(xmlMutex *tok)
 {
     if (tok == NULL)
         return;
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded != 0)
-        pthread_mutex_lock(&tok->lock);
+#ifdef HAVE_POSIX_THREADS
+    /*
+     * This assumes that __libc_single_threaded won't change while the
+     * lock is held.
+     */
+    pthread_mutex_lock(&tok->lock);
 #elif defined HAVE_WIN32_THREADS
-    WaitForSingleObject(tok->mutex, INFINITE);
-#elif defined HAVE_BEOS_THREADS
-        if (acquire_sem(tok->sem) != B_NO_ERROR) {
-#ifdef DEBUG_THREADS
-                xmlGenericError(xmlGenericErrorContext, "xmlMutexLock():BeOS:Couldn't aquire semaphore\n");
-                exit();
-#endif
-        }
-        tok->tid = find_thread(NULL);
+    EnterCriticalSection(&tok->cs);
 #endif
 
 }
 
 /**
- * xmlMutexUnlock:
- * @tok:  the simple mutex
+ * #xmlMutexUnlock is used to unlock a libxml2 token.
  *
- * xmlMutexUnlock() is used to unlock a libxml2 token.
+ * @param tok  the simple mutex
  */
 void
-xmlMutexUnlock(xmlMutexPtr tok)
+xmlMutexUnlock(xmlMutex *tok)
 {
     if (tok == NULL)
         return;
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded != 0)
-        pthread_mutex_unlock(&tok->lock);
+#ifdef HAVE_POSIX_THREADS
+    pthread_mutex_unlock(&tok->lock);
 #elif defined HAVE_WIN32_THREADS
-    ReleaseMutex(tok->mutex);
-#elif defined HAVE_BEOS_THREADS
-        if (tok->tid == find_thread(NULL)) {
-                tok->tid = -1;
-                release_sem(tok->sem);
-        }
+    LeaveCriticalSection(&tok->cs);
 #endif
 }
 
 /**
- * xmlNewRMutex:
+ * Initialize the mutex.
  *
- * xmlRNewMutex() is used to allocate a reentrant mutex for use in
+ * @param tok  mutex
+ */
+void
+xmlInitRMutex(xmlRMutex *tok) {
+    (void) tok;
+
+#ifdef HAVE_POSIX_THREADS
+    pthread_mutex_init(&tok->lock, NULL);
+    tok->held = 0;
+    tok->waiters = 0;
+    pthread_cond_init(&tok->cv, NULL);
+#elif defined HAVE_WIN32_THREADS
+    InitializeCriticalSection(&tok->cs);
+#endif
+}
+
+/**
+ * Used to allocate a reentrant mutex for use in
  * synchronizing access to data. token_r is a re-entrant lock and thus useful
  * for synchronizing access to data structures that may be manipulated in a
  * recursive fashion.
  *
- * Returns the new reentrant mutex pointer or NULL in case of error
+ * @returns the new reentrant mutex pointer or NULL in case of error
  */
-xmlRMutexPtr
+xmlRMutex *
 xmlNewRMutex(void)
 {
     xmlRMutexPtr tok;
 
-    if ((tok = malloc(sizeof(xmlRMutex))) == NULL)
+    tok = malloc(sizeof(xmlRMutex));
+    if (tok == NULL)
         return (NULL);
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded != 0) {
-        pthread_mutex_init(&tok->lock, NULL);
-        tok->held = 0;
-        tok->waiters = 0;
-        pthread_cond_init(&tok->cv, NULL);
-    }
-#elif defined HAVE_WIN32_THREADS
-    InitializeCriticalSection(&tok->cs);
-    tok->count = 0;
-#elif defined HAVE_BEOS_THREADS
-        if ((tok->lock = xmlNewMutex()) == NULL) {
-                free(tok);
-                return NULL;
-        }
-        tok->count = 0;
-#endif
+    xmlInitRMutex(tok);
     return (tok);
 }
 
 /**
- * xmlFreeRMutex:
- * @tok:  the reentrant mutex
+ * Cleanup the mutex.
  *
- * xmlRFreeMutex() is used to reclaim resources associated with a
- * reentrant mutex.
+ * @param tok  mutex
  */
 void
-xmlFreeRMutex(xmlRMutexPtr tok ATTRIBUTE_UNUSED)
+xmlCleanupRMutex(xmlRMutex *tok) {
+    (void) tok;
+
+#ifdef HAVE_POSIX_THREADS
+    pthread_mutex_destroy(&tok->lock);
+    pthread_cond_destroy(&tok->cv);
+#elif defined HAVE_WIN32_THREADS
+    DeleteCriticalSection(&tok->cs);
+#endif
+}
+
+/**
+ * Used to reclaim resources associated with a
+ * reentrant mutex.
+ *
+ * @param tok  the reentrant mutex
+ */
+void
+xmlFreeRMutex(xmlRMutex *tok)
 {
     if (tok == NULL)
         return;
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded != 0) {
-        pthread_mutex_destroy(&tok->lock);
-        pthread_cond_destroy(&tok->cv);
-    }
-#elif defined HAVE_WIN32_THREADS
-    DeleteCriticalSection(&tok->cs);
-#elif defined HAVE_BEOS_THREADS
-        xmlFreeMutex(tok->lock);
-#endif
+    xmlCleanupRMutex(tok);
     free(tok);
 }
 
 /**
- * xmlRMutexLock:
- * @tok:  the reentrant mutex
+ * #xmlRMutexLock is used to lock a libxml2 token_r.
  *
- * xmlRMutexLock() is used to lock a libxml2 token_r.
+ * @param tok  the reentrant mutex
  */
 void
-xmlRMutexLock(xmlRMutexPtr tok)
+xmlRMutexLock(xmlRMutex *tok)
 {
     if (tok == NULL)
         return;
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded == 0)
-        return;
-
+#ifdef HAVE_POSIX_THREADS
     pthread_mutex_lock(&tok->lock);
     if (tok->held) {
         if (pthread_equal(tok->tid, pthread_self())) {
@@ -373,504 +253,266 @@ xmlRMutexLock(xmlRMutexPtr tok)
     pthread_mutex_unlock(&tok->lock);
 #elif defined HAVE_WIN32_THREADS
     EnterCriticalSection(&tok->cs);
-    ++tok->count;
-#elif defined HAVE_BEOS_THREADS
-        if (tok->lock->tid == find_thread(NULL)) {
-                tok->count++;
-                return;
-        } else {
-                xmlMutexLock(tok->lock);
-                tok->count = 1;
-        }
 #endif
 }
 
 /**
- * xmlRMutexUnlock:
- * @tok:  the reentrant mutex
+ * #xmlRMutexUnlock is used to unlock a libxml2 token_r.
  *
- * xmlRMutexUnlock() is used to unlock a libxml2 token_r.
+ * @param tok  the reentrant mutex
  */
 void
-xmlRMutexUnlock(xmlRMutexPtr tok ATTRIBUTE_UNUSED)
+xmlRMutexUnlock(xmlRMutex *tok ATTRIBUTE_UNUSED)
 {
     if (tok == NULL)
         return;
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded == 0)
-        return;
-    
+#ifdef HAVE_POSIX_THREADS
     pthread_mutex_lock(&tok->lock);
     tok->held--;
     if (tok->held == 0) {
         if (tok->waiters)
             pthread_cond_signal(&tok->cv);
-        tok->tid = 0;
+        memset(&tok->tid, 0, sizeof(tok->tid));
     }
     pthread_mutex_unlock(&tok->lock);
 #elif defined HAVE_WIN32_THREADS
-    if (!--tok->count) 
-        LeaveCriticalSection(&tok->cs);
-#elif defined HAVE_BEOS_THREADS
-        if (tok->lock->tid == find_thread(NULL)) {
-                tok->count--;
-                if (tok->count == 0) {
-                        xmlMutexUnlock(tok->lock);
-                }
-                return;
-        }
+    LeaveCriticalSection(&tok->cs);
 #endif
 }
 
 /************************************************************************
- *                                                                      *
- *                      Per thread global state handling                *
- *                                                                      *
- ************************************************************************/
-
-#ifdef LIBXML_THREAD_ENABLED
-#ifdef xmlLastError
-#undef xmlLastError
-#endif
-/**
- * xmlFreeGlobalState:
- * @state:  a thread global state
- *
- * xmlFreeGlobalState() is called when a thread terminates with a non-NULL
- * global state. It is is used here to reclaim memory resources.
- */
-static void
-xmlFreeGlobalState(void *state)
-{
-    xmlGlobalState *gs = (xmlGlobalState *) state;
-
-    /* free any memory allocated in the thread's xmlLastError */
-    xmlResetError(&(gs->xmlLastError));
-    free(state);
-}
-
-/**
- * xmlNewGlobalState:
- *
- * xmlNewGlobalState() allocates a global state. This structure is used to
- * hold all data for use by a thread when supporting backwards compatibility
- * of libxml2 to pre-thread-safe behaviour.
- *
- * Returns the newly allocated xmlGlobalStatePtr or NULL in case of error
- */
-static xmlGlobalStatePtr
-xmlNewGlobalState(void)
-{
-    xmlGlobalState *gs;
-    
-    gs = malloc(sizeof(xmlGlobalState));
-    if (gs == NULL)
-        return(NULL);
-
-    memset(gs, 0, sizeof(xmlGlobalState));
-    xmlInitializeGlobalState(gs);
-    return (gs);
-}
-#endif /* LIBXML_THREAD_ENABLED */
-
-
-#ifdef HAVE_WIN32_THREADS
-#if !defined(HAVE_COMPILER_TLS)
-#if defined(LIBXML_STATIC) && !defined(LIBXML_STATIC_FOR_DLL)
-typedef struct _xmlGlobalStateCleanupHelperParams
-{
-    HANDLE thread;
-    void *memory;
-} xmlGlobalStateCleanupHelperParams;
-
-static void XMLCDECL xmlGlobalStateCleanupHelper (void *p)
-{
-    xmlGlobalStateCleanupHelperParams *params = (xmlGlobalStateCleanupHelperParams *) p;
-    WaitForSingleObject(params->thread, INFINITE);
-    CloseHandle(params->thread);
-    xmlFreeGlobalState(params->memory);
-    free(params);
-    _endthread();
-}
-#else /* LIBXML_STATIC && !LIBXML_STATIC_FOR_DLL */
-
-typedef struct _xmlGlobalStateCleanupHelperParams
-{
-    void *memory;
-    struct _xmlGlobalStateCleanupHelperParams * prev;
-    struct _xmlGlobalStateCleanupHelperParams * next;
-} xmlGlobalStateCleanupHelperParams;
-
-static xmlGlobalStateCleanupHelperParams * cleanup_helpers_head = NULL;
-static CRITICAL_SECTION cleanup_helpers_cs;
-
-#endif /* LIBXMLSTATIC && !LIBXML_STATIC_FOR_DLL */
-#endif /* HAVE_COMPILER_TLS */
-#endif /* HAVE_WIN32_THREADS */
-
-#if defined HAVE_BEOS_THREADS
-/**
- * xmlGlobalStateCleanup:
- * @data: unused parameter
- *
- * Used for Beos only
- */
-void xmlGlobalStateCleanup(void *data)
-{
-        void *globalval = tls_get(globalkey);
-        if (globalval != NULL)
-                xmlFreeGlobalState(globalval);
-}
-#endif
-
-/**
- * xmlGetGlobalState:
- *
- * xmlGetGlobalState() is called to retrieve the global state for a thread.
- *
- * Returns the thread global state or NULL in case of error
- */
-xmlGlobalStatePtr
-xmlGetGlobalState(void)
-{
-#ifdef HAVE_PTHREAD_H
-    xmlGlobalState *globalval;
-
-    if (libxml_is_threaded == 0)
-        return(NULL);
-
-    pthread_once(&once_control, xmlOnceInit);
-
-    if ((globalval = (xmlGlobalState *)
-                pthread_getspecific(globalkey)) == NULL) {
-        xmlGlobalState *tsd = xmlNewGlobalState();
-
-        pthread_setspecific(globalkey, tsd);
-        return (tsd);
-    }
-    return (globalval);
-#elif defined HAVE_WIN32_THREADS
-#if defined(HAVE_COMPILER_TLS)
-    if (!tlstate_inited) {
-        tlstate_inited = 1;
-        xmlInitializeGlobalState(&tlstate);
-    }
-    return &tlstate;
-#else /* HAVE_COMPILER_TLS */
-    xmlGlobalState *globalval;
-    xmlGlobalStateCleanupHelperParams * p;
-
-    xmlOnceInit();
-#if defined(LIBXML_STATIC) && !defined(LIBXML_STATIC_FOR_DLL)
-    globalval = (xmlGlobalState *)TlsGetValue(globalkey);
-#else
-    p = (xmlGlobalStateCleanupHelperParams*)TlsGetValue(globalkey);
-    globalval = (xmlGlobalState *)(p ? p->memory : NULL);
-#endif
-    if (globalval == NULL) {
-        xmlGlobalState *tsd = xmlNewGlobalState();
-        p = (xmlGlobalStateCleanupHelperParams *) malloc(sizeof(xmlGlobalStateCleanupHelperParams));
-        p->memory = tsd;
-#if defined(LIBXML_STATIC) && !defined(LIBXML_STATIC_FOR_DLL)
-        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), 
-                GetCurrentProcess(), &p->thread, 0, TRUE, DUPLICATE_SAME_ACCESS);
-        TlsSetValue(globalkey, tsd);
-        _beginthread(xmlGlobalStateCleanupHelper, 0, p);
-#else
-        EnterCriticalSection(&cleanup_helpers_cs);      
-        if (cleanup_helpers_head != NULL) {
-            cleanup_helpers_head->prev = p;
-        }
-        p->next = cleanup_helpers_head;
-        p->prev = NULL;
-        cleanup_helpers_head = p;
-        TlsSetValue(globalkey, p);
-        LeaveCriticalSection(&cleanup_helpers_cs);      
-#endif
-
-        return (tsd);
-    }
-    return (globalval);
-#endif /* HAVE_COMPILER_TLS */
-#elif defined HAVE_BEOS_THREADS
-    xmlGlobalState *globalval;
-
-    xmlOnceInit();
-
-    if ((globalval = (xmlGlobalState *)
-                tls_get(globalkey)) == NULL) {
-        xmlGlobalState *tsd = xmlNewGlobalState();
-
-        tls_set(globalkey, tsd);
-        on_exit_thread(xmlGlobalStateCleanup, NULL);
-        return (tsd);
-    }
-    return (globalval);
-#else
-    return(NULL);
-#endif
-}
-
-/************************************************************************
- *                                                                      *
- *                      Library wide thread interfaces                  *
- *                                                                      *
+ *									*
+ *			Library wide thread interfaces			*
+ *									*
  ************************************************************************/
 
 /**
- * xmlGetThreadId:
- *
- * xmlGetThreadId() find the current thread ID number
- *
- * Returns the current thread ID number
- */
-int
-xmlGetThreadId(void)
-{
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded == 0)
-        return(0);
-    return((int) pthread_self());
-#elif defined HAVE_WIN32_THREADS
-    return GetCurrentThreadId();
-#elif defined HAVE_BEOS_THREADS
-        return find_thread(NULL);
-#else
-    return((int) 0);
-#endif
-}
-
-/**
- * xmlIsMainThread:
- *
- * xmlIsMainThread() check whether the current thread is the main thread.
- *
- * Returns 1 if the current thread is the main thread, 0 otherwise
- */
-int
-xmlIsMainThread(void)
-{
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded == -1)
-        xmlInitThreads();
-    if (libxml_is_threaded == 0)
-        return(1);
-    pthread_once(&once_control, xmlOnceInit);
-#elif defined HAVE_WIN32_THREADS
-    xmlOnceInit (); 
-#elif defined HAVE_BEOS_THREADS
-    xmlOnceInit();
-#endif
-        
-#ifdef DEBUG_THREADS
-    xmlGenericError(xmlGenericErrorContext, "xmlIsMainThread()\n");
-#endif
-#ifdef HAVE_PTHREAD_H
-    return(mainthread == pthread_self());
-#elif defined HAVE_WIN32_THREADS
-    return(mainthread == GetCurrentThreadId ());
-#elif defined HAVE_BEOS_THREADS
-        return(mainthread == find_thread(NULL));
-#else
-    return(1);
-#endif
-}
-
-/**
- * xmlLockLibrary:
- *
- * xmlLockLibrary() is used to take out a re-entrant lock on the libxml2
+ * #xmlLockLibrary is used to take out a re-entrant lock on the libxml2
  * library.
  */
 void
 xmlLockLibrary(void)
 {
-#ifdef DEBUG_THREADS
-    xmlGenericError(xmlGenericErrorContext, "xmlLockLibrary()\n");
-#endif
-    xmlRMutexLock(xmlLibraryLock);
+    xmlRMutexLock(&xmlLibraryLock);
 }
 
 /**
- * xmlUnlockLibrary:
- *
- * xmlUnlockLibrary() is used to release a re-entrant lock on the libxml2
+ * #xmlUnlockLibrary is used to release a re-entrant lock on the libxml2
  * library.
  */
 void
 xmlUnlockLibrary(void)
 {
-#ifdef DEBUG_THREADS
-    xmlGenericError(xmlGenericErrorContext, "xmlUnlockLibrary()\n");
-#endif
-    xmlRMutexUnlock(xmlLibraryLock);
+    xmlRMutexUnlock(&xmlLibraryLock);
 }
 
 /**
- * xmlInitThreads:
- *
- * xmlInitThreads() is used to to initialize all the thread related
- * data of the libxml2 library.
+ * @deprecated Alias for #xmlInitParser.
  */
 void
 xmlInitThreads(void)
 {
-#ifdef DEBUG_THREADS
-    xmlGenericError(xmlGenericErrorContext, "xmlInitThreads()\n");
-#endif
-#if defined(HAVE_WIN32_THREADS) && !defined(HAVE_COMPILER_TLS) && (!defined(LIBXML_STATIC) || defined(LIBXML_STATIC_FOR_DLL))
-    InitializeCriticalSection(&cleanup_helpers_cs);
-#endif
-#ifdef HAVE_PTHREAD_H
-    if (libxml_is_threaded == -1) {
-        if ((pthread_once != NULL) &&
-            (pthread_getspecific != NULL) &&
-            (pthread_setspecific != NULL) &&
-            (pthread_key_create != NULL) &&
-            (pthread_mutex_init != NULL) &&
-            (pthread_mutex_destroy != NULL) &&
-            (pthread_mutex_lock != NULL) &&
-            (pthread_mutex_unlock != NULL) &&
-            (pthread_cond_init != NULL) &&
-            (pthread_equal != NULL) &&
-            (pthread_self != NULL) &&
-            (pthread_key_create != NULL) &&
-            (pthread_cond_signal != NULL)) {
-            libxml_is_threaded = 1;
-/* fprintf(stderr, "Running multithreaded\n"); */
-        } else {
-/* fprintf(stderr, "Running without multithread\n"); */
-            libxml_is_threaded = 0;
-        }
-    }
-#endif
+    xmlInitParser();
 }
 
 /**
- * xmlCleanupThreads:
- *
- * xmlCleanupThreads() is used to to cleanup all the thread related
- * data of the libxml2 library once processing has ended.
+ * @deprecated This function is a no-op. Call #xmlCleanupParser
+ * to free global state but see the warnings there. #xmlCleanupParser
+ * should be only called once at program exit. In most cases, you don't
+ * have call cleanup functions at all.
  */
 void
 xmlCleanupThreads(void)
 {
-#ifdef DEBUG_THREADS
-    xmlGenericError(xmlGenericErrorContext, "xmlCleanupThreads()\n");
-#endif
-#if defined(HAVE_WIN32_THREADS) && !defined(HAVE_COMPILER_TLS) && (!defined(LIBXML_STATIC) || defined(LIBXML_STATIC_FOR_DLL))
-    if (globalkey != TLS_OUT_OF_INDEXES) {
-        xmlGlobalStateCleanupHelperParams * p;
-        EnterCriticalSection(&cleanup_helpers_cs);
-        p = cleanup_helpers_head;
-        while (p != NULL) {
-                xmlGlobalStateCleanupHelperParams * temp = p;
-                p = p->next;
-                xmlFreeGlobalState(temp->memory);
-                free(temp);
-        }
-        cleanup_helpers_head = 0;
-        LeaveCriticalSection(&cleanup_helpers_cs);
-        TlsFree(globalkey);
-        globalkey = TLS_OUT_OF_INDEXES;
-    }
-    DeleteCriticalSection(&cleanup_helpers_cs);
-#endif
 }
 
-#ifdef LIBXML_THREAD_ENABLED
-/**
- * xmlOnceInit
- *
- * xmlOnceInit() is used to initialize the value of mainthread for use
- * in other routines. This function should only be called using
- * pthread_once() in association with the once_control variable to ensure
- * that the function is only called once. See man pthread_once for more
- * details.
- */
 static void
-xmlOnceInit(void) {
-#ifdef HAVE_PTHREAD_H
-    (void) pthread_key_create(&globalkey, xmlFreeGlobalState);
-    mainthread = pthread_self();
+xmlInitThreadsInternal(void) {
+    xmlInitRMutex(&xmlLibraryLock);
+}
+
+static void
+xmlCleanupThreadsInternal(void) {
+    xmlCleanupRMutex(&xmlLibraryLock);
+}
+
+/************************************************************************
+ *									*
+ *			Library wide initialization			*
+ *									*
+ ************************************************************************/
+
+static int xmlParserInitialized = 0;
+
+#ifdef HAVE_POSIX_THREADS
+static pthread_once_t onceControl = PTHREAD_ONCE_INIT;
+#elif defined HAVE_WIN32_THREADS
+static INIT_ONCE onceControl = INIT_ONCE_STATIC_INIT;
+#else
+static int onceControl = 0;
 #endif
+
+static void
+xmlInitParserInternal(void) {
+    /*
+     * Note that the initialization code must not make memory allocations.
+     */
+    xmlInitRandom(); /* Required by xmlInitGlobalsInternal */
+    xmlInitMemoryInternal();
+    xmlInitThreadsInternal();
+    xmlInitGlobalsInternal();
+    xmlInitDictInternal();
+    xmlInitEncodingInternal();
+#if defined(LIBXML_XPATH_ENABLED)
+    xmlInitXPathInternal();
+#endif
+    xmlInitIOCallbacks();
+#ifdef LIBXML_CATALOG_ENABLED
+    xmlInitCatalogInternal();
+#endif
+#ifdef LIBXML_SCHEMAS_ENABLED
+    xmlInitSchemasTypesInternal();
+#endif
+#ifdef LIBXML_RELAXNG_ENABLED
+    xmlInitRelaxNGInternal();
+#endif
+
+    xmlParserInitialized = 1;
+}
 
 #if defined(HAVE_WIN32_THREADS)
-    if (!run_once.done) {
-        if (InterlockedIncrement(&run_once.control) == 1)
-        {
-#if !defined(HAVE_COMPILER_TLS)
-            globalkey = TlsAlloc();
-#endif
-            mainthread = GetCurrentThreadId();
-            run_once.done = 1;
-        }
-        else {
-            /* Another thread is working; give up our slice and
-             * wait until they're done. */
-            while (!run_once.done)
-                Sleep(0);
-        }
-    }
-#endif
-
-#ifdef HAVE_BEOS_THREADS
-        if (atomic_add(&run_once_init, 1) == 0) {
-                globalkey = tls_allocate();
-                tls_set(globalkey, NULL);
-                mainthread = find_thread(NULL);
-        } else
-                atomic_add(&run_once_init, -1);
-#endif
+static BOOL WINAPI
+xmlInitParserWinWrapper(INIT_ONCE *initOnce ATTRIBUTE_UNUSED,
+                        void *parameter ATTRIBUTE_UNUSED,
+                        void **context ATTRIBUTE_UNUSED) {
+    xmlInitParserInternal();
+    return(TRUE);
 }
 #endif
 
 /**
- * DllMain:
- * @hinstDLL: handle to DLL instance
- * @fdwReason: Reason code for entry
- * @lpvReserved: generic pointer (depends upon reason code)
+ * Initialization function for the XML parser.
  *
- * Entry point for Windows library. It is being used to free thread-specific
- * storage.
+ * For older versions, it's recommended to call this function once
+ * from the main thread before using the library in multithreaded
+ * programs.
  *
- * Returns TRUE always
+ * Since 2.14.0, there's no distinction between threads. It should
+ * be unnecessary to call this function.
  */
-#if defined(HAVE_WIN32_THREADS) && !defined(HAVE_COMPILER_TLS) && (!defined(LIBXML_STATIC) || defined(LIBXML_STATIC_FOR_DLL))
-#if defined(LIBXML_STATIC_FOR_DLL)
-BOOL WINAPI xmlDllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) 
+void
+xmlInitParser(void) {
+#ifdef HAVE_POSIX_THREADS
+    pthread_once(&onceControl, xmlInitParserInternal);
+#elif defined(HAVE_WIN32_THREADS)
+    InitOnceExecuteOnce(&onceControl, xmlInitParserWinWrapper, NULL, NULL);
 #else
-BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) 
-#endif
-{
-    switch(fdwReason) {
-    case DLL_THREAD_DETACH:
-        if (globalkey != TLS_OUT_OF_INDEXES) {
-            xmlGlobalState *globalval = NULL;
-            xmlGlobalStateCleanupHelperParams * p =
-                (xmlGlobalStateCleanupHelperParams*)TlsGetValue(globalkey);
-            globalval = (xmlGlobalState *)(p ? p->memory : NULL);
-            if (globalval) {
-                xmlFreeGlobalState(globalval);
-                TlsSetValue(globalkey,NULL);
-            }
-            if (p)
-            {
-                EnterCriticalSection(&cleanup_helpers_cs);
-                if (p == cleanup_helpers_head)
-                    cleanup_helpers_head = p->next;
-                else
-                    p->prev->next = p->next;
-                if (p->next != NULL)
-                    p->next->prev = p->prev;
-                LeaveCriticalSection(&cleanup_helpers_cs);
-                free(p);
-            }
-        }
-        break;
+    if (onceControl == 0) {
+        xmlInitParserInternal();
+        onceControl = 1;
     }
-    return TRUE;
+#endif
+}
+
+/**
+ * Free global memory allocations.
+ *
+ * This function is named somewhat misleadingly. It does not clean up
+ * parser state but frees global memory allocated by various components
+ * of the library.
+ *
+ * Since 2.9.11, cleanup is performed automatically on most platforms
+ * and there's no need at all for manual cleanup. This includes all
+ * compilers and platforms that support GCC-style destructor attributes
+ * as well as Windows DLLs.
+ *
+ * This function should only be used to avoid false positives from
+ * memory leak checkers if automatic cleanup isn't possible, for
+ * example with static builds on MSVC.
+ *
+ * WARNING: xmlCleanupParser is not thread-safe. If this function is
+ * called and any threads that could make calls into libxml2 are
+ * still running, memory corruption is likely to occur.
+ *
+ * No library calls must be made (from any thread) after calling this
+ * function. In general, *this function should only be called right
+ * before the whole process exits.* Calling this function too early
+ * will lead to memory corruption.
+ */
+void
+xmlCleanupParser(void) {
+    /*
+     * Unfortunately, some users call this function to fix memory
+     * leaks on unload with versions before 2.9.11. This can result
+     * in the library being reinitialized, so this use case must
+     * be supported.
+     */
+    if (!xmlParserInitialized)
+        return;
+
+    xmlCleanupCharEncodingHandlers();
+#ifdef LIBXML_CATALOG_ENABLED
+    xmlCatalogCleanup();
+    xmlCleanupCatalogInternal();
+#endif
+#ifdef LIBXML_SCHEMAS_ENABLED
+    xmlSchemaCleanupTypes();
+#endif
+#ifdef LIBXML_RELAXNG_ENABLED
+    xmlRelaxNGCleanupTypes();
+#endif
+
+#ifdef LIBXML_SCHEMAS_ENABLED
+    /* Must be after xmlRelaxNGCleanupTypes */
+    xmlCleanupSchemasTypesInternal();
+#endif
+#ifdef LIBXML_RELAXNG_ENABLED
+    xmlCleanupRelaxNGInternal();
+#endif
+
+    xmlCleanupDictInternal();
+    xmlCleanupRandom();
+    xmlCleanupGlobalsInternal();
+    xmlCleanupThreadsInternal();
+
+    /*
+     * Must come after all cleanup functions that call xmlFree which
+     * uses xmlMemMutex in debug mode.
+     */
+    xmlCleanupMemoryInternal();
+
+    xmlParserInitialized = 0;
+
+    /*
+     * This is a bit sketchy but should make reinitialization work.
+     */
+#ifdef HAVE_POSIX_THREADS
+    {
+        pthread_once_t tmp = PTHREAD_ONCE_INIT;
+        memcpy(&onceControl, &tmp, sizeof(tmp));
+    }
+#elif defined(HAVE_WIN32_THREADS)
+    {
+        INIT_ONCE tmp = INIT_ONCE_STATIC_INIT;
+        memcpy(&onceControl, &tmp, sizeof(tmp));
+    }
+#else
+    onceControl = 0;
+#endif
+}
+
+#if defined(HAVE_FUNC_ATTRIBUTE_DESTRUCTOR) && \
+    !defined(LIBXML_THREAD_ALLOC_ENABLED) && \
+    !defined(LIBXML_STATIC) && \
+    !defined(_WIN32)
+static void
+ATTRIBUTE_DESTRUCTOR
+xmlDestructor(void) {
+    /*
+     * Calling custom deallocation functions in a destructor can cause
+     * problems, for example with Nokogiri.
+     */
+    if (xmlFree == free)
+        xmlCleanupParser();
 }
 #endif
-#define bottom_threads
-#include "elfgcchack.h"

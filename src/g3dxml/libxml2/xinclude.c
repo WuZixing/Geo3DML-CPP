@@ -6,7 +6,7 @@
  *
  * See Copyright for the status of this software.
  *
- * daniel@veillard.com
+ * Author: Daniel Veillard
  */
 
 #define IN_LIBXML
@@ -17,29 +17,28 @@
 #include <libxml/tree.h>
 #include <libxml/parser.h>
 #include <libxml/uri.h>
+#include <libxml/xpath.h>
 #include <libxml/xpointer.h>
 #include <libxml/parserInternals.h>
 #include <libxml/xmlerror.h>
 #include <libxml/encoding.h>
-#include <libxml/globals.h>
 
 #ifdef LIBXML_XINCLUDE_ENABLED
 #include <libxml/xinclude.h>
 
+#include "private/buf.h"
+#include "private/error.h"
+#include "private/memory.h"
+#include "private/parser.h"
+#include "private/tree.h"
+#include "private/xinclude.h"
 
 #define XINCLUDE_MAX_DEPTH 40
 
-/* #define DEBUG_XINCLUDE */
-#ifdef DEBUG_XINCLUDE
-#ifdef LIBXML_DEBUG_ENABLED
-#include <libxml/debugXML.h>
-#endif
-#endif
-
 /************************************************************************
- *                                                                      *
- *                      XInclude context handling                       *
- *                                                                      *
+ *									*
+ *			XInclude context handling			*
+ *									*
  ************************************************************************/
 
 /*
@@ -52,248 +51,221 @@ typedef xmlXIncludeRef *xmlXIncludeRefPtr;
 struct _xmlXIncludeRef {
     xmlChar              *URI; /* the fully resolved resource URL */
     xmlChar         *fragment; /* the fragment in the URI */
-    xmlDocPtr             doc; /* the parsed document */
-    xmlNodePtr            ref; /* the node making the reference in the source */
+    xmlChar             *base; /* base URI of xi:include element */
+    xmlNodePtr           elem; /* the xi:include element */
     xmlNodePtr            inc; /* the included copy */
     int                   xml; /* xml or txt */
-    int                 count; /* how many refs use that specific doc */
-    xmlXPathObjectPtr    xptr; /* the xpointer if needed */
-    int               emptyFb; /* flag to show fallback empty */
+    int	             fallback; /* fallback was loaded */
+    int		    expanding; /* flag to detect inclusion loops */
+    int		      replace; /* should the node be replaced? */
+};
+
+typedef struct _xmlXIncludeDoc xmlXIncludeDoc;
+typedef xmlXIncludeDoc *xmlXIncludeDocPtr;
+struct _xmlXIncludeDoc {
+    xmlDocPtr             doc; /* the parsed document */
+    xmlChar              *url; /* the URL */
+    int             expanding; /* flag to detect inclusion loops */
+};
+
+typedef struct _xmlXIncludeTxt xmlXIncludeTxt;
+typedef xmlXIncludeTxt *xmlXIncludeTxtPtr;
+struct _xmlXIncludeTxt {
+    xmlChar		*text; /* text string */
+    xmlChar              *url; /* the URL */
 };
 
 struct _xmlXIncludeCtxt {
     xmlDocPtr             doc; /* the source document */
-    int               incBase; /* the first include for this document */
     int                 incNr; /* number of includes */
     int                incMax; /* size of includes tab */
     xmlXIncludeRefPtr *incTab; /* array of included references */
 
     int                 txtNr; /* number of unparsed documents */
     int                txtMax; /* size of unparsed documents tab */
-    xmlNodePtr        *txtTab; /* array of unparsed text nodes */
-    xmlURL         *txturlTab; /* array of unparsed text URLs */
+    xmlXIncludeTxt    *txtTab; /* array of unparsed documents */
 
-    xmlChar *             url; /* the current URL processed */
-    int                 urlNr; /* number of URLs stacked */
-    int                urlMax; /* size of URL stack */
-    xmlChar *         *urlTab; /* URL stack */
+    int                 urlNr; /* number of documents stacked */
+    int                urlMax; /* size of document stack */
+    xmlXIncludeDoc    *urlTab; /* document stack */
 
     int              nbErrors; /* the number of errors detected */
+    int              fatalErr; /* abort processing */
+    int                 errNo; /* error code */
     int                legacy; /* using XINCLUDE_OLD_NS */
     int            parseFlags; /* the flags used for parsing XML documents */
-    xmlChar *            base; /* the current xml:base */
 
     void            *_private; /* application data */
+
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+    unsigned long    incTotal; /* total number of processed inclusions */
+#endif
+    int			depth; /* recursion depth */
+    int		     isStream; /* streaming mode */
+
+#ifdef LIBXML_XPTR_ENABLED
+    xmlXPathContextPtr xpctxt;
+#endif
+
+    xmlStructuredErrorFunc errorHandler;
+    void *errorCtxt;
+
+    xmlResourceLoader resourceLoader;
+    void *resourceCtxt;
 };
 
+static xmlXIncludeRefPtr
+xmlXIncludeExpandNode(xmlXIncludeCtxtPtr ctxt, xmlNodePtr node);
+
 static int
-xmlXIncludeDoProcess(xmlXIncludeCtxtPtr ctxt, xmlDocPtr doc, xmlNodePtr tree);
+xmlXIncludeLoadNode(xmlXIncludeCtxtPtr ctxt, xmlXIncludeRefPtr ref);
+
+static int
+xmlXIncludeDoProcess(xmlXIncludeCtxtPtr ctxt, xmlNodePtr tree);
 
 
 /************************************************************************
- *                                                                      *
- *                      XInclude error handler                          *
- *                                                                      *
+ *									*
+ *			XInclude error handler				*
+ *									*
  ************************************************************************/
 
 /**
- * xmlXIncludeErrMemory:
- * @extra:  extra information
- *
  * Handle an out of memory condition
+ *
+ * @param ctxt  an XInclude context
  */
 static void
-xmlXIncludeErrMemory(xmlXIncludeCtxtPtr ctxt, xmlNodePtr node,
-                     const char *extra)
+xmlXIncludeErrMemory(xmlXIncludeCtxtPtr ctxt)
 {
-    if (ctxt != NULL)
-        ctxt->nbErrors++;
-    __xmlRaiseError(NULL, NULL, NULL, ctxt, node, XML_FROM_XINCLUDE,
-                    XML_ERR_NO_MEMORY, XML_ERR_ERROR, NULL, 0,
-                    extra, NULL, NULL, 0, 0,
-                    "Memory allocation failed : %s\n", extra);
+    ctxt->errNo = XML_ERR_NO_MEMORY;
+    ctxt->fatalErr = 1;
+    ctxt->nbErrors++;
+
+    xmlRaiseMemoryError(ctxt->errorHandler, NULL, ctxt->errorCtxt,
+                        XML_FROM_XINCLUDE, NULL);
 }
 
 /**
- * xmlXIncludeErr:
- * @ctxt: the XInclude context
- * @node: the context node
- * @msg:  the error message
- * @extra:  extra information
- *
  * Handle an XInclude error
+ *
+ * @param ctxt  the XInclude context
+ * @param node  the context node
+ * @param error  the error code
+ * @param msg  the error message
+ * @param extra  extra information
  */
-static void
+static void LIBXML_ATTR_FORMAT(4,0)
 xmlXIncludeErr(xmlXIncludeCtxtPtr ctxt, xmlNodePtr node, int error,
                const char *msg, const xmlChar *extra)
 {
-    if (ctxt != NULL)
-        ctxt->nbErrors++;
-    __xmlRaiseError(NULL, NULL, NULL, ctxt, node, XML_FROM_XINCLUDE,
-                    error, XML_ERR_ERROR, NULL, 0,
-                    (const char *) extra, NULL, NULL, 0, 0,
-                    msg, (const char *) extra);
+    xmlStructuredErrorFunc schannel = NULL;
+    xmlGenericErrorFunc channel = NULL;
+    void *data = NULL;
+    int res;
+
+    if (error == XML_ERR_NO_MEMORY) {
+        xmlXIncludeErrMemory(ctxt);
+        return;
+    }
+
+    if (ctxt->fatalErr != 0)
+        return;
+    ctxt->nbErrors++;
+
+    schannel = ctxt->errorHandler;
+    data = ctxt->errorCtxt;
+
+    if (schannel == NULL) {
+        channel = xmlGenericError;
+        data = xmlGenericErrorContext;
+    }
+
+    res = xmlRaiseError(schannel, channel, data, ctxt, node,
+                        XML_FROM_XINCLUDE, error, XML_ERR_ERROR,
+                        NULL, 0, (const char *) extra, NULL, NULL, 0, 0,
+                        msg, (const char *) extra);
+    if (res < 0) {
+        ctxt->errNo = XML_ERR_NO_MEMORY;
+        ctxt->fatalErr = 1;
+    } else {
+        ctxt->errNo = error;
+        /*
+         * Note that we treat IO errors except ENOENT as fatal
+         * although the XInclude spec could be interpreted in a
+         * way that at least some IO errors should be handled
+         * gracefully.
+         */
+        if (xmlIsCatastrophicError(XML_ERR_FATAL, error))
+            ctxt->fatalErr = 1;
+    }
 }
 
-#if 0
 /**
- * xmlXIncludeWarn:
- * @ctxt: the XInclude context
- * @node: the context node
- * @msg:  the error message
- * @extra:  extra information
- *
- * Emit an XInclude warning.
- */
-static void
-xmlXIncludeWarn(xmlXIncludeCtxtPtr ctxt, xmlNodePtr node, int error,
-               const char *msg, const xmlChar *extra)
-{
-    __xmlRaiseError(NULL, NULL, NULL, ctxt, node, XML_FROM_XINCLUDE,
-                    error, XML_ERR_WARNING, NULL, 0,
-                    (const char *) extra, NULL, NULL, 0, 0,
-                    msg, (const char *) extra);
-}
-#endif
-
-/**
- * xmlXIncludeGetProp:
- * @ctxt:  the XInclude context
- * @cur:  the node
- * @name:  the attribute name
- *
  * Get an XInclude attribute
  *
- * Returns the value (to be freed) or NULL if not found
+ * @param ctxt  the XInclude context
+ * @param cur  the node
+ * @param name  the attribute name
+ * @returns the value (to be freed) or NULL if not found
  */
 static xmlChar *
 xmlXIncludeGetProp(xmlXIncludeCtxtPtr ctxt, xmlNodePtr cur,
                    const xmlChar *name) {
     xmlChar *ret;
 
-    ret = xmlGetNsProp(cur, XINCLUDE_NS, name);
+    if (xmlNodeGetAttrValue(cur, name, XINCLUDE_NS, &ret) < 0)
+        xmlXIncludeErrMemory(ctxt);
     if (ret != NULL)
         return(ret);
+
     if (ctxt->legacy != 0) {
-        ret = xmlGetNsProp(cur, XINCLUDE_OLD_NS, name);
+        if (xmlNodeGetAttrValue(cur, name, XINCLUDE_OLD_NS, &ret) < 0)
+            xmlXIncludeErrMemory(ctxt);
         if (ret != NULL)
             return(ret);
     }
-    ret = xmlGetProp(cur, name);
+
+    if (xmlNodeGetAttrValue(cur, name, NULL, &ret) < 0)
+        xmlXIncludeErrMemory(ctxt);
     return(ret);
 }
 /**
- * xmlXIncludeFreeRef:
- * @ref: the XInclude reference
- *
  * Free an XInclude reference
+ *
+ * @param ref  the XInclude reference
  */
 static void
 xmlXIncludeFreeRef(xmlXIncludeRefPtr ref) {
     if (ref == NULL)
-        return;
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "Freeing ref\n");
-#endif
-    if (ref->doc != NULL) {
-#ifdef DEBUG_XINCLUDE
-        xmlGenericError(xmlGenericErrorContext, "Freeing doc %s\n", ref->URI);
-#endif
-        xmlFreeDoc(ref->doc);
-    }
+	return;
     if (ref->URI != NULL)
-        xmlFree(ref->URI);
+	xmlFree(ref->URI);
     if (ref->fragment != NULL)
-        xmlFree(ref->fragment);
-    if (ref->xptr != NULL)
-        xmlXPathFreeObject(ref->xptr);
+	xmlFree(ref->fragment);
+    if (ref->base != NULL)
+	xmlFree(ref->base);
     xmlFree(ref);
 }
 
 /**
- * xmlXIncludeNewRef:
- * @ctxt: the XInclude context
- * @URI:  the resource URI
- *
- * Creates a new reference within an XInclude context
- *
- * Returns the new set
- */
-static xmlXIncludeRefPtr
-xmlXIncludeNewRef(xmlXIncludeCtxtPtr ctxt, const xmlChar *URI,
-                  xmlNodePtr ref) {
-    xmlXIncludeRefPtr ret;
-
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "New ref %s\n", URI);
-#endif
-    ret = (xmlXIncludeRefPtr) xmlMalloc(sizeof(xmlXIncludeRef));
-    if (ret == NULL) {
-        xmlXIncludeErrMemory(ctxt, ref, "growing XInclude context");
-        return(NULL);
-    }
-    memset(ret, 0, sizeof(xmlXIncludeRef));
-    if (URI == NULL)
-        ret->URI = NULL;
-    else
-        ret->URI = xmlStrdup(URI);
-    ret->fragment = NULL;
-    ret->ref = ref;
-    ret->doc = NULL;
-    ret->count = 0;
-    ret->xml = 0;
-    ret->inc = NULL;
-    if (ctxt->incMax == 0) {
-        ctxt->incMax = 4;
-        ctxt->incTab = (xmlXIncludeRefPtr *) xmlMalloc(ctxt->incMax *
-                                              sizeof(ctxt->incTab[0]));
-        if (ctxt->incTab == NULL) {
-            xmlXIncludeErrMemory(ctxt, ref, "growing XInclude context");
-            xmlXIncludeFreeRef(ret);
-            return(NULL);
-        }
-    }
-    if (ctxt->incNr >= ctxt->incMax) {
-        ctxt->incMax *= 2;
-        ctxt->incTab = (xmlXIncludeRefPtr *) xmlRealloc(ctxt->incTab,
-                     ctxt->incMax * sizeof(ctxt->incTab[0]));
-        if (ctxt->incTab == NULL) {
-            xmlXIncludeErrMemory(ctxt, ref, "growing XInclude context");
-            xmlXIncludeFreeRef(ret);
-            return(NULL);
-        }
-    }
-    ctxt->incTab[ctxt->incNr++] = ret;
-    return(ret);
-}
-
-/**
- * xmlXIncludeNewContext:
- * @doc:  an XML Document
- *
  * Creates a new XInclude context
  *
- * Returns the new set
+ * @param doc  an XML Document
+ * @returns the new set
  */
-xmlXIncludeCtxtPtr
-xmlXIncludeNewContext(xmlDocPtr doc) {
+xmlXIncludeCtxt *
+xmlXIncludeNewContext(xmlDoc *doc) {
     xmlXIncludeCtxtPtr ret;
 
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "New context\n");
-#endif
     if (doc == NULL)
-        return(NULL);
+	return(NULL);
     ret = (xmlXIncludeCtxtPtr) xmlMalloc(sizeof(xmlXIncludeCtxt));
-    if (ret == NULL) {
-        xmlXIncludeErrMemory(NULL, (xmlNodePtr) doc,
-                             "creating XInclude context");
-        return(NULL);
-    }
+    if (ret == NULL)
+	return(NULL);
     memset(ret, 0, sizeof(xmlXIncludeCtxt));
     ret->doc = doc;
     ret->incNr = 0;
-    ret->incBase = 0;
     ret->incMax = 0;
     ret->incTab = NULL;
     ret->nbErrors = 0;
@@ -301,167 +273,98 @@ xmlXIncludeNewContext(xmlDocPtr doc) {
 }
 
 /**
- * xmlXIncludeURLPush:
- * @ctxt:  the parser context
- * @value:  the url
- *
- * Pushes a new url on top of the url stack
- *
- * Returns -1 in case of error, the index in the stack otherwise
- */
-static int
-xmlXIncludeURLPush(xmlXIncludeCtxtPtr ctxt,
-                   const xmlChar *value)
-{
-    if (ctxt->urlNr > XINCLUDE_MAX_DEPTH) {
-        xmlXIncludeErr(ctxt, NULL, XML_XINCLUDE_RECURSION,
-                       "detected a recursion in %s\n", value);
-        return(-1);
-    }
-    if (ctxt->urlTab == NULL) {
-        ctxt->urlMax = 4;
-        ctxt->urlNr = 0;
-        ctxt->urlTab = (xmlChar * *) xmlMalloc(
-                        ctxt->urlMax * sizeof(ctxt->urlTab[0]));
-        if (ctxt->urlTab == NULL) {
-            xmlXIncludeErrMemory(ctxt, NULL, "adding URL");
-            return (-1);
-        }
-    }
-    if (ctxt->urlNr >= ctxt->urlMax) {
-        ctxt->urlMax *= 2;
-        ctxt->urlTab =
-            (xmlChar * *) xmlRealloc(ctxt->urlTab,
-                                      ctxt->urlMax *
-                                      sizeof(ctxt->urlTab[0]));
-        if (ctxt->urlTab == NULL) {
-            xmlXIncludeErrMemory(ctxt, NULL, "adding URL");
-            return (-1);
-        }
-    }
-    ctxt->url = ctxt->urlTab[ctxt->urlNr] = xmlStrdup(value);
-    return (ctxt->urlNr++);
-}
-
-/**
- * xmlXIncludeURLPop:
- * @ctxt: the parser context
- *
- * Pops the top URL from the URL stack
- */
-static void
-xmlXIncludeURLPop(xmlXIncludeCtxtPtr ctxt)
-{
-    xmlChar * ret;
-
-    if (ctxt->urlNr <= 0)
-        return;
-    ctxt->urlNr--;
-    if (ctxt->urlNr > 0)
-        ctxt->url = ctxt->urlTab[ctxt->urlNr - 1];
-    else
-        ctxt->url = NULL;
-    ret = ctxt->urlTab[ctxt->urlNr];
-    ctxt->urlTab[ctxt->urlNr] = NULL;
-    if (ret != NULL)
-        xmlFree(ret);
-}
-
-/**
- * xmlXIncludeFreeContext:
- * @ctxt: the XInclude context
- *
  * Free an XInclude context
+ *
+ * @param ctxt  the XInclude context
  */
 void
-xmlXIncludeFreeContext(xmlXIncludeCtxtPtr ctxt) {
+xmlXIncludeFreeContext(xmlXIncludeCtxt *ctxt) {
     int i;
 
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "Freeing context\n");
-#endif
     if (ctxt == NULL)
-        return;
-    while (ctxt->urlNr > 0)
-        xmlXIncludeURLPop(ctxt);
-    if (ctxt->urlTab != NULL)
-        xmlFree(ctxt->urlTab);
-    for (i = 0;i < ctxt->incNr;i++) {
-        if (ctxt->incTab[i] != NULL)
-            xmlXIncludeFreeRef(ctxt->incTab[i]);
+	return;
+    if (ctxt->urlTab != NULL) {
+	for (i = 0; i < ctxt->urlNr; i++) {
+	    xmlFreeDoc(ctxt->urlTab[i].doc);
+	    xmlFree(ctxt->urlTab[i].url);
+	}
+	xmlFree(ctxt->urlTab);
     }
-    if (ctxt->txturlTab != NULL) {
-        for (i = 0;i < ctxt->txtNr;i++) {
-            if (ctxt->txturlTab[i] != NULL)
-                xmlFree(ctxt->txturlTab[i]);
-        }
+    for (i = 0;i < ctxt->incNr;i++) {
+	if (ctxt->incTab[i] != NULL)
+	    xmlXIncludeFreeRef(ctxt->incTab[i]);
     }
     if (ctxt->incTab != NULL)
-        xmlFree(ctxt->incTab);
-    if (ctxt->txtTab != NULL)
-        xmlFree(ctxt->txtTab);
-    if (ctxt->txturlTab != NULL)
-        xmlFree(ctxt->txturlTab);
-    if (ctxt->base != NULL) {
-        xmlFree(ctxt->base);
+	xmlFree(ctxt->incTab);
+    if (ctxt->txtTab != NULL) {
+	for (i = 0;i < ctxt->txtNr;i++) {
+	    xmlFree(ctxt->txtTab[i].text);
+	    xmlFree(ctxt->txtTab[i].url);
+	}
+	xmlFree(ctxt->txtTab);
     }
+#ifdef LIBXML_XPTR_ENABLED
+    if (ctxt->xpctxt != NULL)
+	xmlXPathFreeContext(ctxt->xpctxt);
+#endif
     xmlFree(ctxt);
 }
 
 /**
- * xmlXIncludeParseFile:
- * @ctxt:  the XInclude context
- * @URL:  the URL or file path
- * 
  * parse a document for XInclude
+ *
+ * @param ctxt  the XInclude context
+ * @param URL  the URL or file path
  */
 static xmlDocPtr
 xmlXIncludeParseFile(xmlXIncludeCtxtPtr ctxt, const char *URL) {
-    xmlDocPtr ret;
+    xmlDocPtr ret = NULL;
     xmlParserCtxtPtr pctxt;
-    char *directory = NULL;
     xmlParserInputPtr inputStream;
 
     xmlInitParser();
 
     pctxt = xmlNewParserCtxt();
     if (pctxt == NULL) {
-        xmlXIncludeErrMemory(ctxt, NULL, "cannot allocate parser context");
-        return(NULL);
+	xmlXIncludeErrMemory(ctxt);
+	return(NULL);
     }
+    if (ctxt->errorHandler != NULL)
+        xmlCtxtSetErrorHandler(pctxt, ctxt->errorHandler, ctxt->errorCtxt);
+    if (ctxt->resourceLoader != NULL)
+        xmlCtxtSetResourceLoader(pctxt, ctxt->resourceLoader,
+                                 ctxt->resourceCtxt);
 
     /*
      * pass in the application data to the parser context.
      */
     pctxt->_private = ctxt->_private;
-    
+
     /*
      * try to ensure that new documents included are actually
      * built with the same dictionary as the including document.
      */
-    if ((ctxt->doc != NULL) && (ctxt->doc->dict != NULL) &&
-        (pctxt->dict != NULL)) {
-        xmlDictFree(pctxt->dict);
-        pctxt->dict = ctxt->doc->dict;
-        xmlDictReference(pctxt->dict);
+    if ((ctxt->doc != NULL) && (ctxt->doc->dict != NULL)) {
+       if (pctxt->dict != NULL)
+            xmlDictFree(pctxt->dict);
+	pctxt->dict = ctxt->doc->dict;
+	xmlDictReference(pctxt->dict);
     }
 
+    /*
+     * We set DTDLOAD to make sure that ID attributes declared in
+     * external DTDs are detected.
+     */
     xmlCtxtUseOptions(pctxt, ctxt->parseFlags | XML_PARSE_DTDLOAD);
-    
-    inputStream = xmlLoadExternalEntity(URL, NULL, pctxt);
-    if (inputStream == NULL) {
-        xmlFreeParserCtxt(pctxt);
-        return(NULL);
+
+    inputStream = xmlLoadResource(pctxt, URL, NULL, XML_RESOURCE_XINCLUDE);
+    if (inputStream == NULL)
+        goto error;
+
+    if (xmlCtxtPushInput(pctxt, inputStream) < 0) {
+        xmlFreeInputStream(inputStream);
+        goto error;
     }
-
-    inputPush(pctxt, inputStream);
-
-    if ((pctxt->directory == NULL) && (directory == NULL))
-        directory = xmlParserGetDirectory(URL);
-    if ((pctxt->directory == NULL) && (directory != NULL))
-        pctxt->directory = (char *) xmlStrdup((xmlChar *) directory);
-
-    pctxt->loadsubset |= XML_DETECT_IDS;
 
     xmlParseDocument(pctxt);
 
@@ -470,756 +373,533 @@ xmlXIncludeParseFile(xmlXIncludeCtxtPtr ctxt, const char *URL) {
     }
     else {
         ret = NULL;
-        if (pctxt->myDoc != NULL)
-            xmlFreeDoc(pctxt->myDoc);
+	if (pctxt->myDoc != NULL)
+	    xmlFreeDoc(pctxt->myDoc);
         pctxt->myDoc = NULL;
     }
+
+error:
+    if (xmlCtxtIsCatastrophicError(pctxt))
+        xmlXIncludeErr(ctxt, NULL, pctxt->errNo, "parser error", NULL);
     xmlFreeParserCtxt(pctxt);
-    
+
     return(ret);
 }
 
 /**
- * xmlXIncludeAddNode:
- * @ctxt:  the XInclude context
- * @cur:  the new node
- * 
  * Add a new node to process to an XInclude context
+ *
+ * @param ctxt  the XInclude context
+ * @param cur  the new node
  */
-static int
+static xmlXIncludeRefPtr
 xmlXIncludeAddNode(xmlXIncludeCtxtPtr ctxt, xmlNodePtr cur) {
-    xmlXIncludeRefPtr ref;
-    xmlURIPtr uri;
-    xmlChar *URL;
+    xmlXIncludeRefPtr ref = NULL;
+    xmlXIncludeRefPtr ret = NULL;
+    xmlURIPtr uri = NULL;
+    xmlChar *href = NULL;
+    xmlChar *parse = NULL;
     xmlChar *fragment = NULL;
-    xmlChar *href;
-    xmlChar *parse;
-    xmlChar *base;
-    xmlChar *URI;
-    int xml = 1, i; /* default Issue 64 */
+    xmlChar *base = NULL;
+    xmlChar *tmp;
+    int xml = 1;
     int local = 0;
-
+    int res;
 
     if (ctxt == NULL)
-        return(-1);
+	return(NULL);
     if (cur == NULL)
-        return(-1);
+	return(NULL);
 
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "Add node\n");
-#endif
     /*
      * read the attributes
      */
+
+    fragment = xmlXIncludeGetProp(ctxt, cur, XINCLUDE_PARSE_XPOINTER);
+
     href = xmlXIncludeGetProp(ctxt, cur, XINCLUDE_HREF);
     if (href == NULL) {
-        href = xmlStrdup(BAD_CAST ""); /* @@@@ href is now optional */
-        if (href == NULL) 
-            return(-1);
-        local = 1;
-    }
-    if (href[0] == '#')
-        local = 1;
-    parse = xmlXIncludeGetProp(ctxt, cur, XINCLUDE_PARSE);
-    if (parse != NULL) {
-        if (xmlStrEqual(parse, XINCLUDE_PARSE_XML))
-            xml = 1;
-        else if (xmlStrEqual(parse, XINCLUDE_PARSE_TEXT))
-            xml = 0;
-        else {
-            xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_PARSE_VALUE,
-                           "invalid value %s for 'parse'\n", parse);
-            if (href != NULL)
-                xmlFree(href);
-            if (parse != NULL)
-                xmlFree(parse);
-            return(-1);
+        if (fragment == NULL) {
+	    xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_NO_HREF,
+	                   "href or xpointer must be present\n", parse);
+	    goto error;
         }
+
+	href = xmlStrdup(BAD_CAST ""); /* @@@@ href is now optional */
+	if (href == NULL) {
+            xmlXIncludeErrMemory(ctxt);
+	    goto error;
+        }
+    } else if (xmlStrlen(href) > XML_MAX_URI_LENGTH) {
+        xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_HREF_URI, "URI too long\n",
+                       NULL);
+        goto error;
     }
 
-    /*
-     * compute the URI
-     */
-    base = xmlNodeGetBase(ctxt->doc, cur);
-    if (base == NULL) {
-        URI = xmlBuildURI(href, ctxt->doc->URL);
-    } else {
-        URI = xmlBuildURI(href, base);
+    parse = xmlXIncludeGetProp(ctxt, cur, XINCLUDE_PARSE);
+    if (parse != NULL) {
+	if (xmlStrEqual(parse, XINCLUDE_PARSE_XML))
+	    xml = 1;
+	else if (xmlStrEqual(parse, XINCLUDE_PARSE_TEXT))
+	    xml = 0;
+	else {
+	    xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_PARSE_VALUE,
+	                   "invalid value %s for 'parse'\n", parse);
+	    goto error;
+	}
     }
-    if (URI == NULL) {
-        xmlChar *escbase;
-        xmlChar *eschref;
-        /*
-         * Some escaping may be needed
-         */
-        escbase = xmlURIEscape(base);
-        eschref = xmlURIEscape(href);
-        URI = xmlBuildURI(eschref, escbase);
-        if (escbase != NULL)
-            xmlFree(escbase);
-        if (eschref != NULL)
-            xmlFree(eschref);
-    }
-    if (parse != NULL)
-        xmlFree(parse);
-    if (href != NULL)
-        xmlFree(href);
-    if (base != NULL)
-        xmlFree(base);
-    if (URI == NULL) {
-        xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_HREF_URI,
-                       "failed build URL\n", NULL);
-        return(-1);
-    }
-    fragment = xmlXIncludeGetProp(ctxt, cur, XINCLUDE_PARSE_XPOINTER);
 
     /*
      * Check the URL and remove any fragment identifier
      */
-    uri = xmlParseURI((const char *)URI);
+    res = xmlParseURISafe((const char *)href, &uri);
     if (uri == NULL) {
-        xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_HREF_URI,
-                       "invalid value URI %s\n", URI);
-        if (fragment != NULL)
-            xmlFree(fragment);
-        xmlFree(URI);
-        return(-1);
+        if (res < 0)
+            xmlXIncludeErrMemory(ctxt);
+        else
+            xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_HREF_URI,
+                           "invalid value href %s\n", href);
+        goto error;
     }
 
     if (uri->fragment != NULL) {
         if (ctxt->legacy != 0) {
-            if (fragment == NULL) {
-                fragment = (xmlChar *) uri->fragment;
-            } else {
-                xmlFree(uri->fragment);
-            }
-        } else {
-            xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_FRAGMENT_ID,
+	    if (fragment == NULL) {
+		fragment = (xmlChar *) uri->fragment;
+	    } else {
+		xmlFree(uri->fragment);
+	    }
+	} else {
+	    xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_FRAGMENT_ID,
        "Invalid fragment identifier in URI %s use the xpointer attribute\n",
-                           URI);
-            if (fragment != NULL)
-                xmlFree(fragment);
-            xmlFreeURI(uri);
-            xmlFree(URI);
-            return(-1);
-        }
-        uri->fragment = NULL;
+                           href);
+	    goto error;
+	}
+	uri->fragment = NULL;
     }
-    URL = xmlSaveUri(uri);
-    xmlFreeURI(uri);
-    xmlFree(URI);
-    if (URL == NULL) {
-        xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_HREF_URI,
-                       "invalid value URI %s\n", URI);
-        if (fragment != NULL)
-            xmlFree(fragment);
-        return(-1);
+    tmp = xmlSaveUri(uri);
+    if (tmp == NULL) {
+	xmlXIncludeErrMemory(ctxt);
+	goto error;
+    }
+    xmlFree(href);
+    href = tmp;
+
+    /*
+     * Resolve URI
+     */
+
+    if (xmlNodeGetBaseSafe(ctxt->doc, cur, &base) < 0) {
+        xmlXIncludeErrMemory(ctxt);
+        goto error;
+    }
+
+    if (href[0] != 0) {
+        if (xmlBuildURISafe(href, base, &tmp) < 0) {
+            xmlXIncludeErrMemory(ctxt);
+            goto error;
+        }
+        if (tmp == NULL) {
+            xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_HREF_URI,
+                           "failed build URL\n", NULL);
+            goto error;
+        }
+        xmlFree(href);
+        href = tmp;
+
+        if (xmlStrEqual(href, ctxt->doc->URL))
+            local = 1;
+    } else {
+        local = 1;
     }
 
     /*
-     * Check the URL against the stack for recursions
+     * If local and xml then we need a fragment
      */
-    if ((!local) && (xml == 1)) {
-        for (i = 0;i < ctxt->urlNr;i++) {
-            if (xmlStrEqual(URL, ctxt->urlTab[i])) {
-                xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_RECURSION,
-                               "detected a recursion in %s\n", URL);
-                return(-1);
+    if ((local == 1) && (xml == 1) &&
+        ((fragment == NULL) || (fragment[0] == 0))) {
+	xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_RECURSION,
+	               "detected a local recursion with no xpointer in %s\n",
+		       href);
+	goto error;
+    }
+
+    ref = (xmlXIncludeRefPtr) xmlMalloc(sizeof(xmlXIncludeRef));
+    if (ref == NULL) {
+        xmlXIncludeErrMemory(ctxt);
+        goto error;
+    }
+    memset(ref, 0, sizeof(xmlXIncludeRef));
+
+    ref->elem = cur;
+    ref->xml = xml;
+    ref->URI = href;
+    href = NULL;
+    ref->fragment = fragment;
+    fragment = NULL;
+
+    /*
+     * xml:base fixup
+     */
+    if (((ctxt->parseFlags & XML_PARSE_NOBASEFIX) == 0) &&
+        (cur->doc != NULL) &&
+        ((cur->doc->parseFlags & XML_PARSE_NOBASEFIX) == 0)) {
+        if (base != NULL) {
+            ref->base = base;
+            base = NULL;
+        } else {
+            ref->base = xmlStrdup(BAD_CAST "");
+            if (ref->base == NULL) {
+	        xmlXIncludeErrMemory(ctxt);
+                goto error;
             }
         }
     }
 
-    ref = xmlXIncludeNewRef(ctxt, URL, cur);
-    if (ref == NULL) {
-        return(-1);
+    if (ctxt->incNr >= ctxt->incMax) {
+        xmlXIncludeRefPtr *table;
+        int newSize;
+
+        newSize = xmlGrowCapacity(ctxt->incMax, sizeof(table[0]),
+                                  4, XML_MAX_ITEMS);
+        if (newSize < 0) {
+	    xmlXIncludeErrMemory(ctxt);
+	    goto error;
+	}
+        table = xmlRealloc(ctxt->incTab, newSize * sizeof(table[0]));
+        if (table == NULL) {
+	    xmlXIncludeErrMemory(ctxt);
+	    goto error;
+	}
+        ctxt->incTab = table;
+        ctxt->incMax = newSize;
     }
-    ref->fragment = fragment;
-    ref->doc = NULL;
-    ref->xml = xml;
-    ref->count = 1;
-    xmlFree(URL);
-    return(0);
+    ctxt->incTab[ctxt->incNr++] = ref;
+
+    ret = ref;
+    ref = NULL;
+
+error:
+    xmlXIncludeFreeRef(ref);
+    xmlFreeURI(uri);
+    xmlFree(href);
+    xmlFree(parse);
+    xmlFree(fragment);
+    xmlFree(base);
+    return(ret);
 }
 
 /**
- * xmlXIncludeRecurseDoc:
- * @ctxt:  the XInclude context
- * @doc:  the new document
- * @url:  the associated URL
- * 
  * The XInclude recursive nature is handled at this point.
+ *
+ * @param ctxt  the XInclude context
+ * @param doc  the new document
  */
 static void
-xmlXIncludeRecurseDoc(xmlXIncludeCtxtPtr ctxt, xmlDocPtr doc,
-                      const xmlURL url ATTRIBUTE_UNUSED) {
-    xmlXIncludeCtxtPtr newctxt;
+xmlXIncludeRecurseDoc(xmlXIncludeCtxtPtr ctxt, xmlDocPtr doc) {
+    xmlDocPtr oldDoc;
+    xmlXIncludeRefPtr *oldIncTab;
+    int oldIncMax, oldIncNr, oldIsStream;
     int i;
 
-    /*
-     * Avoid recursion in already substitued resources
-    for (i = 0;i < ctxt->urlNr;i++) {
-        if (xmlStrEqual(doc->URL, ctxt->urlTab[i]))
-            return;
+    oldDoc = ctxt->doc;
+    oldIncMax = ctxt->incMax;
+    oldIncNr = ctxt->incNr;
+    oldIncTab = ctxt->incTab;
+    oldIsStream = ctxt->isStream;
+    ctxt->doc = doc;
+    ctxt->incMax = 0;
+    ctxt->incNr = 0;
+    ctxt->incTab = NULL;
+    ctxt->isStream = 0;
+
+    xmlXIncludeDoProcess(ctxt, xmlDocGetRootElement(doc));
+
+    if (ctxt->incTab != NULL) {
+        for (i = 0; i < ctxt->incNr; i++)
+            xmlXIncludeFreeRef(ctxt->incTab[i]);
+        xmlFree(ctxt->incTab);
     }
-     */
 
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "Recursing in doc %s\n", doc->URL);
-#endif
-    /*
-     * Handle recursion here.
-     */
-
-    newctxt = xmlXIncludeNewContext(doc);
-    if (newctxt != NULL) {
-        /*
-         * Copy the existing document set
-         */
-        newctxt->incMax = ctxt->incMax;
-        newctxt->incNr = ctxt->incNr;
-        newctxt->incTab = (xmlXIncludeRefPtr *) xmlMalloc(newctxt->incMax *
-                                          sizeof(newctxt->incTab[0]));
-        if (newctxt->incTab == NULL) {
-            xmlXIncludeErrMemory(ctxt, (xmlNodePtr) doc, "processing doc");
-            xmlFree(newctxt);
-            return;
-        }
-        /*
-         * copy the urlTab
-         */
-        newctxt->urlMax = ctxt->urlMax;
-        newctxt->urlNr = ctxt->urlNr;
-        newctxt->urlTab = ctxt->urlTab;
-
-        /*
-         * Inherit the existing base
-         */
-        newctxt->base = xmlStrdup(ctxt->base);
-
-        /*
-         * Inherit the documents already in use by other includes
-         */
-        newctxt->incBase = ctxt->incNr;
-        for (i = 0;i < ctxt->incNr;i++) {
-            newctxt->incTab[i] = ctxt->incTab[i];
-            newctxt->incTab[i]->count++; /* prevent the recursion from
-                                            freeing it */
-        }
-        /*
-         * The new context should also inherit the Parse Flags
-         * (bug 132597)
-         */
-        newctxt->parseFlags = ctxt->parseFlags;
-        xmlXIncludeDoProcess(newctxt, doc, xmlDocGetRootElement(doc));
-        for (i = 0;i < ctxt->incNr;i++) {
-            newctxt->incTab[i]->count--;
-            newctxt->incTab[i] = NULL;
-        }
-
-        /* urlTab may have been reallocated */
-        ctxt->urlTab = newctxt->urlTab;
-        ctxt->urlMax = newctxt->urlMax;
-
-        newctxt->urlMax = 0;
-        newctxt->urlNr = 0;
-        newctxt->urlTab = NULL;
-
-        xmlXIncludeFreeContext(newctxt);
-    }
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "Done recursing in doc %s\n", url);
-#endif
-}
-
-/**
- * xmlXIncludeAddTxt:
- * @ctxt:  the XInclude context
- * @txt:  the new text node
- * @url:  the associated URL
- * 
- * Add a new txtument to the list
- */
-static void
-xmlXIncludeAddTxt(xmlXIncludeCtxtPtr ctxt, xmlNodePtr txt, const xmlURL url) {
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "Adding text %s\n", url);
-#endif
-    if (ctxt->txtMax == 0) {
-        ctxt->txtMax = 4;
-        ctxt->txtTab = (xmlNodePtr *) xmlMalloc(ctxt->txtMax *
-                                          sizeof(ctxt->txtTab[0]));
-        if (ctxt->txtTab == NULL) {
-            xmlXIncludeErrMemory(ctxt, NULL, "processing text");
-            return;
-        }
-        ctxt->txturlTab = (xmlURL *) xmlMalloc(ctxt->txtMax *
-                                          sizeof(ctxt->txturlTab[0]));
-        if (ctxt->txturlTab == NULL) {
-            xmlXIncludeErrMemory(ctxt, NULL, "processing text");
-            return;
-        }
-    }
-    if (ctxt->txtNr >= ctxt->txtMax) {
-        ctxt->txtMax *= 2;
-        ctxt->txtTab = (xmlNodePtr *) xmlRealloc(ctxt->txtTab,
-                     ctxt->txtMax * sizeof(ctxt->txtTab[0]));
-        if (ctxt->txtTab == NULL) {
-            xmlXIncludeErrMemory(ctxt, NULL, "processing text");
-            return;
-        }
-        ctxt->txturlTab = (xmlURL *) xmlRealloc(ctxt->txturlTab,
-                     ctxt->txtMax * sizeof(ctxt->txturlTab[0]));
-        if (ctxt->txturlTab == NULL) {
-            xmlXIncludeErrMemory(ctxt, NULL, "processing text");
-            return;
-        }
-    }
-    ctxt->txtTab[ctxt->txtNr] = txt;
-    ctxt->txturlTab[ctxt->txtNr] = xmlStrdup(url);
-    ctxt->txtNr++;
+    ctxt->doc = oldDoc;
+    ctxt->incMax = oldIncMax;
+    ctxt->incNr = oldIncNr;
+    ctxt->incTab = oldIncTab;
+    ctxt->isStream = oldIsStream;
 }
 
 /************************************************************************
- *                                                                      *
- *                      Node copy with specific semantic                *
- *                                                                      *
+ *									*
+ *			Node copy with specific semantic		*
+ *									*
  ************************************************************************/
 
-/**
- * xmlXIncludeCopyNode:
- * @ctxt:  the XInclude context
- * @target:  the document target
- * @source:  the document source
- * @elem:  the element
- * 
- * Make a copy of the node while preserving the XInclude semantic
- * of the Infoset copy
- */
-static xmlNodePtr
-xmlXIncludeCopyNode(xmlXIncludeCtxtPtr ctxt, xmlDocPtr target,
-                    xmlDocPtr source, xmlNodePtr elem) {
-    xmlNodePtr result = NULL;
+static void
+xmlXIncludeBaseFixup(xmlXIncludeCtxtPtr ctxt, xmlNodePtr cur, xmlNodePtr copy,
+                     const xmlChar *targetBase) {
+    xmlChar *base = NULL;
+    xmlChar *relBase = NULL;
+    xmlNs ns;
+    int res;
 
-    if ((ctxt == NULL) || (target == NULL) || (source == NULL) ||
-        (elem == NULL))
-        return(NULL);
-    if (elem->type == XML_DTD_NODE)
-        return(NULL);
-    result = xmlDocCopyNode(elem, target, 1);
-    return(result);
-}
+    if (cur->type != XML_ELEMENT_NODE)
+        return;
 
-/**
- * xmlXIncludeCopyNodeList:
- * @ctxt:  the XInclude context
- * @target:  the document target
- * @source:  the document source
- * @elem:  the element list
- * 
- * Make a copy of the node list while preserving the XInclude semantic
- * of the Infoset copy
- */
-static xmlNodePtr
-xmlXIncludeCopyNodeList(xmlXIncludeCtxtPtr ctxt, xmlDocPtr target,
-                        xmlDocPtr source, xmlNodePtr elem) {
-    xmlNodePtr cur, res, result = NULL, last = NULL;
+    if (xmlNodeGetBaseSafe(cur->doc, cur, &base) < 0)
+        xmlXIncludeErrMemory(ctxt);
 
-    if ((ctxt == NULL) || (target == NULL) || (source == NULL) ||
-        (elem == NULL))
-        return(NULL);
-    cur = elem;
-    while (cur != NULL) {
-        res = xmlXIncludeCopyNode(ctxt, target, source, cur);
-        if (res != NULL) {
-            if (result == NULL) {
-                result = last = res;
-            } else {
-                last->next = res;
-                res->prev = last;
-                last = res;
+    if ((base != NULL) && !xmlStrEqual(base, targetBase)) {
+        if ((xmlStrlen(base) > XML_MAX_URI_LENGTH) ||
+            (xmlStrlen(targetBase) > XML_MAX_URI_LENGTH)) {
+            relBase = xmlStrdup(base);
+            if (relBase == NULL) {
+                xmlXIncludeErrMemory(ctxt);
+                goto done;
             }
+        } else if (xmlBuildRelativeURISafe(base, targetBase, &relBase) < 0) {
+            xmlXIncludeErrMemory(ctxt);
+            goto done;
         }
-        cur = cur->next;
-    }
-    return(result);
-}
+        if (relBase == NULL) {
+            xmlXIncludeErr(ctxt, cur,
+                    XML_XINCLUDE_HREF_URI,
+                    "Building relative URI failed: %s\n",
+                    base);
+            goto done;
+        }
 
-/**
- * xmlXIncludeGetNthChild:
- * @cur:  the node
- * @no:  the child number
- *
- * Returns the @n'th element child of @cur or NULL
- */
-static xmlNodePtr
-xmlXIncludeGetNthChild(xmlNodePtr cur, int no) {
-    int i;
-    if (cur == NULL) 
-        return(cur);
-    cur = cur->children;
-    for (i = 0;i <= no;cur = cur->next) {
-        if (cur == NULL) 
-            return(cur);
-        if ((cur->type == XML_ELEMENT_NODE) ||
-            (cur->type == XML_DOCUMENT_NODE) ||
-            (cur->type == XML_HTML_DOCUMENT_NODE)) {
-            i++;
-            if (i == no)
-                break;
+        /*
+         * If the new base doesn't contain a slash, it can be omitted.
+         */
+        if (xmlStrchr(relBase, '/') != NULL) {
+            res = xmlNodeSetBase(copy, relBase);
+            if (res < 0)
+                xmlXIncludeErrMemory(ctxt);
+            goto done;
         }
     }
-    return(cur);
-}
 
-xmlNodePtr xmlXPtrAdvanceNode(xmlNodePtr cur, int *level); /* in xpointer.c */
-/**
- * xmlXIncludeCopyRange:
- * @ctxt:  the XInclude context
- * @target:  the document target
- * @source:  the document source
- * @obj:  the XPointer result from the evaluation.
- *
- * Build a node list tree copy of the XPointer result.
- *
- * Returns an xmlNodePtr list or NULL.
- *         The caller has to free the node tree.
- */
-static xmlNodePtr
-xmlXIncludeCopyRange(xmlXIncludeCtxtPtr ctxt, xmlDocPtr target,
-                        xmlDocPtr source, xmlXPathObjectPtr range) {
-    /* pointers to generated nodes */
-    xmlNodePtr list = NULL, last = NULL, listParent = NULL;
-    xmlNodePtr tmp, tmp2;
-    /* pointers to traversal nodes */
-    xmlNodePtr start, cur, end;
-    int index1, index2;
-    int level = 0, lastLevel = 0, endLevel = 0, endFlag = 0;
-
-    if ((ctxt == NULL) || (target == NULL) || (source == NULL) ||
-        (range == NULL))
-        return(NULL);
-    if (range->type != XPATH_RANGE)
-        return(NULL);
-    start = (xmlNodePtr) range->user;
-
-    if (start == NULL)
-        return(NULL);
-    end = range->user2;
-    if (end == NULL)
-        return(xmlDocCopyNode(start, target, 1));
-
-    cur = start;
-    index1 = range->index;
-    index2 = range->index2;
     /*
-     * level is depth of the current node under consideration
-     * list is the pointer to the root of the output tree
-     * listParent is a pointer to the parent of output tree (within
-       the included file) in case we need to add another level
-     * last is a pointer to the last node added to the output tree
-     * lastLevel is the depth of last (relative to the root)
+     * Delete existing xml:base if bases are equal
      */
-    while (cur != NULL) {
-        /*
-         * Check if our output tree needs a parent
-         */
-        if (level < 0) {
-            while (level < 0) {
-                /* copy must include namespaces and properties */
-                tmp2 = xmlDocCopyNode(listParent, target, 2);
-                xmlAddChild(tmp2, list);
-                list = tmp2;
-                listParent = listParent->parent;
-                level++;
-            }
-            last = list;
-            lastLevel = 0;
-        }
-        /*
-         * Check whether we need to change our insertion point
-         */
-        while (level < lastLevel) {
-            last = last->parent;
-            lastLevel --;
-        }
-        if (cur == end) {       /* Are we at the end of the range? */
-            if (cur->type == XML_TEXT_NODE) {
-                const xmlChar *content = cur->content;
-                int len;
+    memset(&ns, 0, sizeof(ns));
+    ns.href = XML_XML_NAMESPACE;
+    xmlUnsetNsProp(copy, &ns, BAD_CAST "base");
 
-                if (content == NULL) {
-                    tmp = xmlNewTextLen(NULL, 0);
-                } else {
-                    len = index2;
-                    if ((cur == start) && (index1 > 1)) {
-                        content += (index1 - 1);
-                        len -= (index1 - 1);
-                        index1 = 0;
-                    } else {
-                        len = index2;
-                    }
-                    tmp = xmlNewTextLen(content, len);
-                }
-                /* single sub text node selection */
-                if (list == NULL)
-                    return(tmp);
-                /* prune and return full set */
-                if (level == lastLevel)
-                    xmlAddNextSibling(last, tmp);
-                else 
-                    xmlAddChild(last, tmp);
-                return(list);
-            } else {    /* ending node not a text node */
-                endLevel = level;       /* remember the level of the end node */
-                endFlag = 1;
-                /* last node - need to take care of properties + namespaces */
-                tmp = xmlDocCopyNode(cur, target, 2);
-                if (list == NULL) {
-                    list = tmp;
-                    listParent = cur->parent;
-                } else {
-                    if (level == lastLevel)
-                        xmlAddNextSibling(last, tmp);
-                    else {
-                        xmlAddChild(last, tmp);
-                        lastLevel = level;
-                    }
-                }
-                last = tmp;
+done:
+    xmlFree(base);
+    xmlFree(relBase);
+}
 
-                if (index2 > 1) {
-                    end = xmlXIncludeGetNthChild(cur, index2 - 1);
-                    index2 = 0;
-                }
-                if ((cur == start) && (index1 > 1)) {
-                    cur = xmlXIncludeGetNthChild(cur, index1 - 1);
-                    index1 = 0;
-                }  else {
-                    cur = cur->children;
-                }
-                level++;        /* increment level to show change */
-                /*
-                 * Now gather the remaining nodes from cur to end
-                 */
-                continue;       /* while */
-            }
-        } else if (cur == start) {      /* Not at the end, are we at start? */
-            if ((cur->type == XML_TEXT_NODE) ||
-                (cur->type == XML_CDATA_SECTION_NODE)) {
-                const xmlChar *content = cur->content;
+/**
+ * Make a copy of the node while expanding nested XIncludes.
+ *
+ * @param ctxt  the XInclude context
+ * @param elem  the element
+ * @param copyChildren  copy children instead of node if true
+ * @param targetBase  the xml:base of the target node
+ * @returns a node list, not a single node.
+ */
+static xmlNodePtr
+xmlXIncludeCopyNode(xmlXIncludeCtxtPtr ctxt, xmlNodePtr elem,
+                    int copyChildren, const xmlChar *targetBase) {
+    xmlNodePtr result = NULL;
+    xmlNodePtr insertParent = NULL;
+    xmlNodePtr insertLast = NULL;
+    xmlNodePtr cur;
+    xmlNodePtr item;
+    int depth = 0;
 
-                if (content == NULL) {
-                    tmp = xmlNewTextLen(NULL, 0);
-                } else {
-                    if (index1 > 1) {
-                        content += (index1 - 1);
-                        index1 = 0;
-                    }
-                    tmp = xmlNewText(content);
+    if (copyChildren) {
+        cur = elem->children;
+        if (cur == NULL)
+            return(NULL);
+    } else {
+        cur = elem;
+    }
+
+    while (1) {
+        xmlNodePtr copy = NULL;
+        int recurse = 0;
+
+        if ((cur->type == XML_DOCUMENT_NODE) ||
+            (cur->type == XML_DTD_NODE)) {
+            ;
+        } else if ((cur->type == XML_ELEMENT_NODE) &&
+                   (cur->ns != NULL) &&
+                   (xmlStrEqual(cur->name, XINCLUDE_NODE)) &&
+                   ((xmlStrEqual(cur->ns->href, XINCLUDE_NS)) ||
+                    (xmlStrEqual(cur->ns->href, XINCLUDE_OLD_NS)))) {
+            xmlXIncludeRefPtr ref = xmlXIncludeExpandNode(ctxt, cur);
+
+            if (ref == NULL)
+                goto error;
+            /*
+             * TODO: Insert XML_XINCLUDE_START and XML_XINCLUDE_END nodes
+             */
+            for (item = ref->inc; item != NULL; item = item->next) {
+                copy = xmlStaticCopyNode(item, ctxt->doc, insertParent, 1);
+                if (copy == NULL) {
+                    xmlXIncludeErrMemory(ctxt);
+                    goto error;
                 }
-                last = list = tmp;
-                listParent = cur->parent;
-            } else {            /* Not text node */
-                /*
-                 * start of the range - need to take care of
-                 * properties and namespaces
-                 */
-                tmp = xmlDocCopyNode(cur, target, 2);
-                list = last = tmp;
-                listParent = cur->parent;
-                if (index1 > 1) {       /* Do we need to position? */
-                    cur = xmlXIncludeGetNthChild(cur, index1 - 1);
-                    level = lastLevel = 1;
-                    index1 = 0;
-                    /*
-                     * Now gather the remaining nodes from cur to end
-                     */
-                    continue; /* while */
+
+                if (result == NULL)
+                    result = copy;
+                if (insertLast != NULL) {
+                    insertLast->next = copy;
+                    copy->prev = insertLast;
+                } else if (insertParent != NULL) {
+                    insertParent->children = copy;
                 }
+                insertLast = copy;
+
+                if ((depth == 0) && (targetBase != NULL))
+                    xmlXIncludeBaseFixup(ctxt, item, copy, targetBase);
             }
         } else {
-            tmp = NULL;
-            switch (cur->type) {
-                case XML_DTD_NODE:
-                case XML_ELEMENT_DECL:
-                case XML_ATTRIBUTE_DECL:
-                case XML_ENTITY_NODE:
-                    /* Do not copy DTD informations */
-                    break;
-                case XML_ENTITY_DECL:
-                    /* handle crossing entities -> stack needed */
-                    break;
-                case XML_XINCLUDE_START:
-                case XML_XINCLUDE_END:
-                    /* don't consider it part of the tree content */
-                    break;
-                case XML_ATTRIBUTE_NODE:
-                    /* Humm, should not happen ! */
-                    break;
-                default:
-                    /*
-                     * Middle of the range - need to take care of
-                     * properties and namespaces
-                     */
-                    tmp = xmlDocCopyNode(cur, target, 2);
-                    break;
+            copy = xmlStaticCopyNode(cur, ctxt->doc, insertParent, 2);
+            if (copy == NULL) {
+                xmlXIncludeErrMemory(ctxt);
+                goto error;
             }
-            if (tmp != NULL) {
-                if (level == lastLevel)
-                    xmlAddNextSibling(last, tmp);
-                else {
-                    xmlAddChild(last, tmp);
-                    lastLevel = level;
-                }
-                last = tmp;
+
+            if (result == NULL)
+                result = copy;
+            if (insertLast != NULL) {
+                insertLast->next = copy;
+                copy->prev = insertLast;
+            } else if (insertParent != NULL) {
+                insertParent->children = copy;
             }
+            insertLast = copy;
+
+            if ((depth == 0) && (targetBase != NULL))
+                xmlXIncludeBaseFixup(ctxt, cur, copy, targetBase);
+
+            recurse = (cur->type != XML_ENTITY_REF_NODE) &&
+                      (cur->children != NULL);
         }
-        /*
-         * Skip to next node in document order
-         */
-        cur = xmlXPtrAdvanceNode(cur, &level);
-        if (endFlag && (level >= endLevel))
-            break;
+
+        if (recurse) {
+            cur = cur->children;
+            insertParent = insertLast;
+            insertLast = NULL;
+            depth += 1;
+            continue;
+        }
+
+        if (cur == elem)
+            return(result);
+
+        while (cur->next == NULL) {
+            if (insertParent != NULL)
+                insertParent->last = insertLast;
+            cur = cur->parent;
+            if (cur == elem)
+                return(result);
+            insertLast = insertParent;
+            insertParent = insertParent->parent;
+            depth -= 1;
+        }
+
+        cur = cur->next;
     }
-    return(list);
+
+error:
+    xmlFreeNodeList(result);
+    return(NULL);
 }
 
+#ifdef LIBXML_XPTR_ENABLED
 /**
- * xmlXIncludeBuildNodeList:
- * @ctxt:  the XInclude context
- * @target:  the document target
- * @source:  the document source
- * @obj:  the XPointer result from the evaluation.
- *
  * Build a node list tree copy of the XPointer result.
  * This will drop Attributes and Namespace declarations.
  *
- * Returns an xmlNodePtr list or NULL.
+ * @param ctxt  the XInclude context
+ * @param obj  the XPointer result from the evaluation.
+ * @param targetBase  the xml:base of the target node
+ * @returns an xmlNode list or NULL.
  *         the caller has to free the node tree.
  */
 static xmlNodePtr
-xmlXIncludeCopyXPointer(xmlXIncludeCtxtPtr ctxt, xmlDocPtr target,
-                        xmlDocPtr source, xmlXPathObjectPtr obj) {
-    xmlNodePtr list = NULL, last = NULL;
+xmlXIncludeCopyXPointer(xmlXIncludeCtxtPtr ctxt, xmlXPathObjectPtr obj,
+                        const xmlChar *targetBase) {
+    xmlNodePtr list = NULL, last = NULL, copy;
     int i;
 
-    if (source == NULL)
-        source = ctxt->doc;
-    if ((ctxt == NULL) || (target == NULL) || (source == NULL) ||
-        (obj == NULL))
-        return(NULL);
+    if ((ctxt == NULL) || (obj == NULL))
+	return(NULL);
     switch (obj->type) {
         case XPATH_NODESET: {
-            xmlNodeSetPtr set = obj->nodesetval;
-            if (set == NULL)
-                return(NULL);
-            for (i = 0;i < set->nodeNr;i++) {
-                if (set->nodeTab[i] == NULL)
-                    continue;
-                switch (set->nodeTab[i]->type) {
-                    case XML_TEXT_NODE:
-                    case XML_CDATA_SECTION_NODE:
-                    case XML_ELEMENT_NODE:
-                    case XML_ENTITY_REF_NODE:
-                    case XML_ENTITY_NODE:
-                    case XML_PI_NODE:
-                    case XML_COMMENT_NODE:
-                    case XML_DOCUMENT_NODE:
-                    case XML_HTML_DOCUMENT_NODE:
-#ifdef LIBXML_DOCB_ENABLED
-                    case XML_DOCB_DOCUMENT_NODE:
-#endif
-                    case XML_XINCLUDE_END:
-                        break;
-                    case XML_XINCLUDE_START: {
-                        xmlNodePtr tmp, cur = set->nodeTab[i];
+	    xmlNodeSetPtr set = obj->nodesetval;
+	    if (set == NULL)
+		break;
+	    for (i = 0;i < set->nodeNr;i++) {
+                xmlNodePtr node;
 
-                        cur = cur->next;
-                        while (cur != NULL) {
-                            switch(cur->type) {
-                                case XML_TEXT_NODE:
-                                case XML_CDATA_SECTION_NODE:
-                                case XML_ELEMENT_NODE:
-                                case XML_ENTITY_REF_NODE:
-                                case XML_ENTITY_NODE:
-                                case XML_PI_NODE:
-                                case XML_COMMENT_NODE:
-                                    tmp = xmlXIncludeCopyNode(ctxt, target,
-                                                              source, cur);
-                                    if (last == NULL) {
-                                        list = last = tmp;
-                                    } else {
-                                        xmlAddNextSibling(last, tmp);
-                                        last = tmp;
-                                    }
-                                    cur = cur->next;
-                                    continue;
-                                default:
-                                    break;
-                            }
-                            break;
+		if (set->nodeTab[i] == NULL)
+		    continue;
+		switch (set->nodeTab[i]->type) {
+		    case XML_DOCUMENT_NODE:
+		    case XML_HTML_DOCUMENT_NODE:
+                        node = xmlDocGetRootElement(
+                                (xmlDocPtr) set->nodeTab[i]);
+                        if (node == NULL) {
+                            xmlXIncludeErr(ctxt, set->nodeTab[i],
+                                           XML_ERR_INTERNAL_ERROR,
+                                          "document without root\n", NULL);
+                            continue;
                         }
-                        continue;
-                    }
-                    case XML_ATTRIBUTE_NODE:
-                    case XML_NAMESPACE_DECL:
-                    case XML_DOCUMENT_TYPE_NODE:
-                    case XML_DOCUMENT_FRAG_NODE:
-                    case XML_NOTATION_NODE:
-                    case XML_DTD_NODE:
-                    case XML_ELEMENT_DECL:
-                    case XML_ATTRIBUTE_DECL:
-                    case XML_ENTITY_DECL:
-                        continue; /* for */
+                        break;
+                    case XML_TEXT_NODE:
+		    case XML_CDATA_SECTION_NODE:
+		    case XML_ELEMENT_NODE:
+		    case XML_PI_NODE:
+		    case XML_COMMENT_NODE:
+                        node = set->nodeTab[i];
+			break;
+                    default:
+                        xmlXIncludeErr(ctxt, set->nodeTab[i],
+                                       XML_XINCLUDE_XPTR_RESULT,
+                                       "invalid node type in XPtr result\n",
+                                       NULL);
+			continue; /* for */
+		}
+                /*
+                 * OPTIMIZE TODO: External documents should already be
+                 * expanded, so xmlDocCopyNode should work as well.
+                 * xmlXIncludeCopyNode is only required for the initial
+                 * document.
+                 */
+		copy = xmlXIncludeCopyNode(ctxt, node, 0, targetBase);
+                if (copy == NULL) {
+                    xmlFreeNodeList(list);
+                    return(NULL);
                 }
-                if (last == NULL)
-                    list = last = xmlXIncludeCopyNode(ctxt, target, source,
-                                                      set->nodeTab[i]);
-                else {
-                    xmlAddNextSibling(last,
-                            xmlXIncludeCopyNode(ctxt, target, source,
-                                                set->nodeTab[i]));
-                    if (last->next != NULL)
-                        last = last->next;
-                }
-            }
-            break;
-        }
-        case XPATH_LOCATIONSET: {
-            xmlLocationSetPtr set = (xmlLocationSetPtr) obj->user;
-            if (set == NULL)
-                return(NULL);
-            for (i = 0;i < set->locNr;i++) {
-                if (last == NULL)
-                    list = last = xmlXIncludeCopyXPointer(ctxt, target, source,
-                                                          set->locTab[i]);
-                else
-                    xmlAddNextSibling(last,
-                            xmlXIncludeCopyXPointer(ctxt, target, source,
-                                                    set->locTab[i]));
-                if (last != NULL) {
+		if (last == NULL) {
+                    list = copy;
+                } else {
                     while (last->next != NULL)
                         last = last->next;
-                }
-            }
-            break;
-        }
-#ifdef LIBXML_XPTR_ENABLED
-        case XPATH_RANGE:
-            return(xmlXIncludeCopyRange(ctxt, target, source, obj));
-#endif
-        case XPATH_POINT:
-            /* points are ignored in XInclude */
-            break;
-        default:
-            break;
+                    copy->prev = last;
+                    last->next = copy;
+		}
+                last = copy;
+	    }
+	    break;
+	}
+	default:
+	    break;
     }
     return(list);
 }
+#endif
+
 /************************************************************************
- *                                                                      *
- *                      XInclude I/O handling                           *
- *                                                                      *
+ *									*
+ *			XInclude I/O handling				*
+ *									*
  ************************************************************************/
 
 typedef struct _xmlXIncludeMergeData xmlXIncludeMergeData;
@@ -1230,61 +910,66 @@ struct _xmlXIncludeMergeData {
 };
 
 /**
- * xmlXIncludeMergeOneEntity:
- * @ent: the entity
- * @doc:  the including doc
- * @nr: the entity name
+ * Implements the merge of one entity
  *
- * Inplements the merge of one entity
+ * @param payload  the entity
+ * @param vdata  the merge data
+ * @param name  unused
  */
 static void
-xmlXIncludeMergeEntity(xmlEntityPtr ent, xmlXIncludeMergeDataPtr data,
-                       xmlChar *name ATTRIBUTE_UNUSED) {
+xmlXIncludeMergeEntity(void *payload, void *vdata,
+	               const xmlChar *name ATTRIBUTE_UNUSED) {
+    xmlEntityPtr ent = (xmlEntityPtr) payload;
+    xmlXIncludeMergeDataPtr data = (xmlXIncludeMergeDataPtr) vdata;
     xmlEntityPtr ret, prev;
     xmlDocPtr doc;
     xmlXIncludeCtxtPtr ctxt;
 
     if ((ent == NULL) || (data == NULL))
-        return;
+	return;
     ctxt = data->ctxt;
     doc = data->doc;
     if ((ctxt == NULL) || (doc == NULL))
-        return;
+	return;
     switch (ent->etype) {
         case XML_INTERNAL_PARAMETER_ENTITY:
         case XML_EXTERNAL_PARAMETER_ENTITY:
         case XML_INTERNAL_PREDEFINED_ENTITY:
-            return;
+	    return;
         case XML_INTERNAL_GENERAL_ENTITY:
         case XML_EXTERNAL_GENERAL_PARSED_ENTITY:
         case XML_EXTERNAL_GENERAL_UNPARSED_ENTITY:
-            break;
+	    break;
     }
-    ret = xmlAddDocEntity(doc, ent->name, ent->etype, ent->ExternalID,
-                          ent->SystemID, ent->content);
-    if (ret != NULL) {
-        if (ent->URI != NULL)
-            ret->URI = xmlStrdup(ent->URI);
+    prev = xmlGetDocEntity(doc, ent->name);
+    if (prev == NULL) {
+        ret = xmlAddDocEntity(doc, ent->name, ent->etype, ent->ExternalID,
+                              ent->SystemID, ent->content);
+        if (ret == NULL) {
+            xmlXIncludeErrMemory(ctxt);
+            return;
+        }
+	if (ent->URI != NULL) {
+	    ret->URI = xmlStrdup(ent->URI);
+            if (ret->URI == 0)
+                xmlXIncludeErrMemory(ctxt);
+        }
     } else {
-        prev = xmlGetDocEntity(doc, ent->name);
-        if (prev != NULL) {
-            if (ent->etype != prev->etype)
-                goto error;
-        
-            if ((ent->SystemID != NULL) && (prev->SystemID != NULL)) {
-                if (!xmlStrEqual(ent->SystemID, prev->SystemID))
-                    goto error;
-            } else if ((ent->ExternalID != NULL) &&
-                       (prev->ExternalID != NULL)) {
-                if (!xmlStrEqual(ent->ExternalID, prev->ExternalID))
-                    goto error;
-            } else if ((ent->content != NULL) && (prev->content != NULL)) {
-                if (!xmlStrEqual(ent->content, prev->content))
-                    goto error;
-            } else {
-                goto error;
-            }
+        if (ent->etype != prev->etype)
+            goto error;
 
+        if ((ent->SystemID != NULL) && (prev->SystemID != NULL)) {
+            if (!xmlStrEqual(ent->SystemID, prev->SystemID))
+                goto error;
+        } else if ((ent->ExternalID != NULL) &&
+                   (prev->ExternalID != NULL)) {
+            if (!xmlStrEqual(ent->ExternalID, prev->ExternalID))
+                goto error;
+        } else if ((ent->content != NULL) && (prev->content != NULL)) {
+            if (!xmlStrEqual(ent->content, prev->content))
+                goto error;
+        } else {
+            goto error;
         }
     }
     return;
@@ -1295,165 +980,126 @@ error:
         case XML_INTERNAL_PREDEFINED_ENTITY:
         case XML_INTERNAL_GENERAL_ENTITY:
         case XML_EXTERNAL_GENERAL_PARSED_ENTITY:
-            return;
+	    return;
         case XML_EXTERNAL_GENERAL_UNPARSED_ENTITY:
-            break;
+	    break;
     }
     xmlXIncludeErr(ctxt, (xmlNodePtr) ent, XML_XINCLUDE_ENTITY_DEF_MISMATCH,
                    "mismatch in redefinition of entity %s\n",
-                   ent->name);
+		   ent->name);
 }
 
 /**
- * xmlXIncludeMergeEntities:
- * @ctxt: an XInclude context
- * @doc:  the including doc
- * @from:  the included doc
+ * Implements the entity merge
  *
- * Inplements the entity merge
- *
- * Returns 0 if merge succeeded, -1 if some processing failed
+ * @param ctxt  an XInclude context
+ * @param doc  the including doc
+ * @param from  the included doc
+ * @returns 0 if merge succeeded, -1 if some processing failed
  */
 static int
 xmlXIncludeMergeEntities(xmlXIncludeCtxtPtr ctxt, xmlDocPtr doc,
-                         xmlDocPtr from) {
+	                 xmlDocPtr from) {
     xmlNodePtr cur;
     xmlDtdPtr target, source;
 
     if (ctxt == NULL)
-        return(-1);
+	return(-1);
 
     if ((from == NULL) || (from->intSubset == NULL))
-        return(0);
+	return(0);
 
     target = doc->intSubset;
     if (target == NULL) {
-        cur = xmlDocGetRootElement(doc);
-        if (cur == NULL)
-            return(-1);
+	cur = xmlDocGetRootElement(doc);
+	if (cur == NULL)
+	    return(-1);
         target = xmlCreateIntSubset(doc, cur->name, NULL, NULL);
-        if (target == NULL)
-            return(-1);
+	if (target == NULL) {
+            xmlXIncludeErrMemory(ctxt);
+	    return(-1);
+        }
     }
 
     source = from->intSubset;
     if ((source != NULL) && (source->entities != NULL)) {
-        xmlXIncludeMergeData data;
+	xmlXIncludeMergeData data;
 
-        data.ctxt = ctxt;
-        data.doc = doc;
+	data.ctxt = ctxt;
+	data.doc = doc;
 
-        xmlHashScan((xmlHashTablePtr) source->entities,
-                    (xmlHashScanner) xmlXIncludeMergeEntity, &data);
+	xmlHashScan((xmlHashTablePtr) source->entities,
+		    xmlXIncludeMergeEntity, &data);
     }
     source = from->extSubset;
     if ((source != NULL) && (source->entities != NULL)) {
-        xmlXIncludeMergeData data;
+	xmlXIncludeMergeData data;
 
-        data.ctxt = ctxt;
-        data.doc = doc;
+	data.ctxt = ctxt;
+	data.doc = doc;
 
-        /*
-         * don't duplicate existing stuff when external subsets are the same
-         */
-        if ((!xmlStrEqual(target->ExternalID, source->ExternalID)) &&
-            (!xmlStrEqual(target->SystemID, source->SystemID))) {
-            xmlHashScan((xmlHashTablePtr) source->entities,
-                        (xmlHashScanner) xmlXIncludeMergeEntity, &data);
-        }
+	/*
+	 * don't duplicate existing stuff when external subsets are the same
+	 */
+	if ((!xmlStrEqual(target->ExternalID, source->ExternalID)) &&
+	    (!xmlStrEqual(target->SystemID, source->SystemID))) {
+	    xmlHashScan((xmlHashTablePtr) source->entities,
+			xmlXIncludeMergeEntity, &data);
+	}
     }
     return(0);
 }
 
 /**
- * xmlXIncludeLoadDoc:
- * @ctxt:  the XInclude context
- * @url:  the associated URL
- * @nr:  the xinclude node number
- * 
  * Load the document, and store the result in the XInclude context
  *
- * Returns 0 in case of success, -1 in case of failure
+ * @param ctxt  the XInclude context
+ * @param ref  an XMLXincludeRefPtr
+ * @returns 0 in case of success, -1 in case of failure
  */
 static int
-xmlXIncludeLoadDoc(xmlXIncludeCtxtPtr ctxt, const xmlChar *url, int nr) {
+xmlXIncludeLoadDoc(xmlXIncludeCtxtPtr ctxt, xmlXIncludeRefPtr ref) {
+    xmlXIncludeDocPtr cache;
     xmlDocPtr doc;
-    xmlURIPtr uri;
-    xmlChar *URL;
-    xmlChar *fragment = NULL;
+    const xmlChar *url = ref->URI;
+    const xmlChar *fragment = ref->fragment;
     int i = 0;
+    int ret = -1;
+    int cacheNr;
 #ifdef LIBXML_XPTR_ENABLED
     int saveFlags;
 #endif
-
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "Loading doc %s:%d\n", url, nr);
-#endif
-    /*
-     * Check the URL and remove any fragment identifier
-     */
-    uri = xmlParseURI((const char *)url);
-    if (uri == NULL) {
-        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                       XML_XINCLUDE_HREF_URI,
-                       "invalid value URI %s\n", url);
-        return(-1);
-    }
-    if (uri->fragment != NULL) {
-        fragment = (xmlChar *) uri->fragment;
-        uri->fragment = NULL;
-    }
-    if ((ctxt->incTab != NULL) && (ctxt->incTab[nr] != NULL) &&
-        (ctxt->incTab[nr]->fragment != NULL)) {
-        if (fragment != NULL) xmlFree(fragment);
-        fragment = xmlStrdup(ctxt->incTab[nr]->fragment);
-    }
-    URL = xmlSaveUri(uri);
-    xmlFreeURI(uri);
-    if (URL == NULL) {
-        if (ctxt->incTab != NULL)
-            xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                           XML_XINCLUDE_HREF_URI,
-                           "invalid value URI %s\n", url);
-        else
-            xmlXIncludeErr(ctxt, NULL,
-                           XML_XINCLUDE_HREF_URI,
-                           "invalid value URI %s\n", url);
-        if (fragment != NULL)
-            xmlFree(fragment);
-        return(-1);
-    }
 
     /*
      * Handling of references to the local document are done
      * directly through ctxt->doc.
      */
-    if ((URL[0] == 0) || (URL[0] == '#') ||
-        ((ctxt->doc != NULL) && (xmlStrEqual(URL, ctxt->doc->URL)))) {
-        doc = NULL;
+    if ((url[0] == 0) || (url[0] == '#') ||
+	((ctxt->doc != NULL) && (xmlStrEqual(url, ctxt->doc->URL)))) {
+	doc = ctxt->doc;
         goto loaded;
     }
 
     /*
-     * Prevent reloading twice the document.
+     * Prevent reloading the document twice.
      */
-    for (i = 0; i < ctxt->incNr; i++) {
-        if ((xmlStrEqual(URL, ctxt->incTab[i]->URI)) &&
-            (ctxt->incTab[i]->doc != NULL)) {
-            doc = ctxt->incTab[i]->doc;
-#ifdef DEBUG_XINCLUDE
-            printf("Already loaded %s\n", URL);
-#endif
-            goto loaded;
-        }
+    for (i = 0; i < ctxt->urlNr; i++) {
+	if (xmlStrEqual(url, ctxt->urlTab[i].url)) {
+            if (ctxt->urlTab[i].expanding) {
+                xmlXIncludeErr(ctxt, ref->elem, XML_XINCLUDE_RECURSION,
+                               "inclusion loop detected\n", NULL);
+                goto error;
+            }
+	    doc = ctxt->urlTab[i].doc;
+            if (doc == NULL)
+                goto error;
+	    goto loaded;
+	}
     }
 
     /*
      * Load it.
      */
-#ifdef DEBUG_XINCLUDE
-    printf("loading %s\n", URL);
-#endif
 #ifdef LIBXML_XPTR_ENABLED
     /*
      * If this is an XPointer evaluation, we want to assure that
@@ -1461,41 +1107,58 @@ xmlXIncludeLoadDoc(xmlXIncludeCtxtPtr ctxt, const xmlChar *url, int nr) {
      * referenced document
      */
     saveFlags = ctxt->parseFlags;
-    if (fragment != NULL) {     /* if this is an XPointer eval */
-        ctxt->parseFlags |= XML_PARSE_NOENT;
+    if (fragment != NULL) {	/* if this is an XPointer eval */
+	ctxt->parseFlags |= XML_PARSE_NOENT;
     }
 #endif
 
-    doc = xmlXIncludeParseFile(ctxt, (const char *)URL);
+    doc = xmlXIncludeParseFile(ctxt, (const char *)url);
 #ifdef LIBXML_XPTR_ENABLED
     ctxt->parseFlags = saveFlags;
 #endif
-    if (doc == NULL) {
-        xmlFree(URL);
-        if (fragment != NULL)
-            xmlFree(fragment);
-        return(-1);
+
+    /* Also cache NULL docs */
+    if (ctxt->urlNr >= ctxt->urlMax) {
+        xmlXIncludeDoc *tmp;
+        int newSize;
+
+        newSize = xmlGrowCapacity(ctxt->urlMax, sizeof(tmp[0]),
+                                  8, XML_MAX_ITEMS);
+        if (newSize < 0) {
+            xmlXIncludeErrMemory(ctxt);
+            xmlFreeDoc(doc);
+            goto error;
+        }
+        tmp = xmlRealloc(ctxt->urlTab, newSize * sizeof(tmp[0]));
+        if (tmp == NULL) {
+            xmlXIncludeErrMemory(ctxt);
+            xmlFreeDoc(doc);
+            goto error;
+        }
+        ctxt->urlMax = newSize;
+        ctxt->urlTab = tmp;
     }
-    ctxt->incTab[nr]->doc = doc;
+    cache = &ctxt->urlTab[ctxt->urlNr];
+    cache->doc = doc;
+    cache->url = xmlStrdup(url);
+    if (cache->url == NULL) {
+        xmlXIncludeErrMemory(ctxt);
+        xmlFreeDoc(doc);
+        goto error;
+    }
+    cache->expanding = 0;
+    cacheNr = ctxt->urlNr++;
+
+    if (doc == NULL)
+        goto error;
     /*
      * It's possible that the requested URL has been mapped to a
      * completely different location (e.g. through a catalog entry).
      * To check for this, we compare the URL with that of the doc
      * and change it if they disagree (bug 146988).
      */
-   if (!xmlStrEqual(URL, doc->URL)) {
-       xmlFree(URL);
-       URL = xmlStrdup(doc->URL);
-   }
-    for (i = nr + 1; i < ctxt->incNr; i++) {
-        if (xmlStrEqual(URL, ctxt->incTab[i]->URI)) {
-            ctxt->incTab[nr]->count++;
-#ifdef DEBUG_XINCLUDE
-            printf("Increasing %s count since reused\n", URL);
-#endif
-            break;
-        }
-    }
+    if ((doc->URL != NULL) && (!xmlStrEqual(url, doc->URL)))
+        url = doc->URL;
 
     /*
      * Make sure we have all entities fixed up
@@ -1505,947 +1168,911 @@ xmlXIncludeLoadDoc(xmlXIncludeCtxtPtr ctxt, const xmlChar *url, int nr) {
     /*
      * We don't need the DTD anymore, free up space
     if (doc->intSubset != NULL) {
-        xmlUnlinkNode((xmlNodePtr) doc->intSubset);
-        xmlFreeNode((xmlNodePtr) doc->intSubset);
-        doc->intSubset = NULL;
+	xmlUnlinkNode((xmlNodePtr) doc->intSubset);
+	xmlFreeNode((xmlNodePtr) doc->intSubset);
+	doc->intSubset = NULL;
     }
     if (doc->extSubset != NULL) {
-        xmlUnlinkNode((xmlNodePtr) doc->extSubset);
-        xmlFreeNode((xmlNodePtr) doc->extSubset);
-        doc->extSubset = NULL;
+	xmlUnlinkNode((xmlNodePtr) doc->extSubset);
+	xmlFreeNode((xmlNodePtr) doc->extSubset);
+	doc->extSubset = NULL;
     }
      */
-    xmlXIncludeRecurseDoc(ctxt, doc, URL);
+    cache->expanding = 1;
+    xmlXIncludeRecurseDoc(ctxt, doc);
+    /* urlTab might be reallocated. */
+    cache = &ctxt->urlTab[cacheNr];
+    cache->expanding = 0;
 
 loaded:
     if (fragment == NULL) {
-        /*
-         * Add the top children list as the replacement copy.
-         */
-        if (doc == NULL)
-        {
-            /* Hopefully a DTD declaration won't be copied from
-             * the same document */
-            ctxt->incTab[nr]->inc = xmlCopyNodeList(ctxt->doc->children);
-        } else {
-            ctxt->incTab[nr]->inc = xmlXIncludeCopyNodeList(ctxt, ctxt->doc,
-                                                       doc, doc->children);
+        xmlNodePtr root;
+
+        root = xmlDocGetRootElement(doc);
+        if (root == NULL) {
+            xmlXIncludeErr(ctxt, ref->elem, XML_ERR_INTERNAL_ERROR,
+                           "document without root\n", NULL);
+            goto error;
         }
-    } 
+
+        ref->inc = xmlDocCopyNode(root, ctxt->doc, 1);
+        if (ref->inc == NULL) {
+            xmlXIncludeErrMemory(ctxt);
+            goto error;
+        }
+
+        if (ref->base != NULL)
+            xmlXIncludeBaseFixup(ctxt, root, ref->inc, ref->base);
+    }
 #ifdef LIBXML_XPTR_ENABLED
     else {
-        /*
-         * Computes the XPointer expression and make a copy used
-         * as the replacement copy.
-         */
-        xmlXPathObjectPtr xptr;
-        xmlXPathContextPtr xptrctxt;
-        xmlNodeSetPtr set;
+	/*
+	 * Computes the XPointer expression and make a copy used
+	 * as the replacement copy.
+	 */
+	xmlXPathObjectPtr xptr;
+	xmlNodeSetPtr set;
 
-        if (doc == NULL) {
-            xptrctxt = xmlXPtrNewContext(ctxt->doc, ctxt->incTab[nr]->ref,
-                                         NULL);
+        if (ctxt->isStream && doc == ctxt->doc) {
+	    xmlXIncludeErr(ctxt, ref->elem, XML_XINCLUDE_XPTR_FAILED,
+			   "XPointer expressions not allowed in streaming"
+                           " mode\n", NULL);
+            goto error;
+        }
+
+        if (ctxt->xpctxt == NULL) {
+            ctxt->xpctxt = xmlXPathNewContext(doc);
+            if (ctxt->xpctxt == NULL) {
+                xmlXIncludeErrMemory(ctxt);
+                goto error;
+            }
+            if (ctxt->errorHandler != NULL)
+                xmlXPathSetErrorHandler(ctxt->xpctxt, ctxt->errorHandler,
+                                        ctxt->errorCtxt);
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+            ctxt->xpctxt->opLimit = 100000;
+#endif
         } else {
-            xptrctxt = xmlXPtrNewContext(doc, NULL, NULL);
+            ctxt->xpctxt->doc = doc;
         }
-        if (xptrctxt == NULL) {
-            xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                           XML_XINCLUDE_XPTR_FAILED,
-                           "could not create XPointer context\n", NULL);
-            xmlFree(URL);
-            xmlFree(fragment);
-            return(-1);
-        }
-        xptr = xmlXPtrEval(fragment, xptrctxt);
-        if (xptr == NULL) {
-            xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref,
-                           XML_XINCLUDE_XPTR_FAILED,
-                           "XPointer evaluation failed: #%s\n",
-                           fragment);
-            xmlXPathFreeContext(xptrctxt);
-            xmlFree(URL);
-            xmlFree(fragment);
-            return(-1);
-        }
-        switch (xptr->type) {
-            case XPATH_UNDEFINED:
-            case XPATH_BOOLEAN:
-            case XPATH_NUMBER:
-            case XPATH_STRING:
-            case XPATH_POINT:
-            case XPATH_USERS:
-            case XPATH_XSLT_TREE:
-                xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                               XML_XINCLUDE_XPTR_RESULT,
-                               "XPointer is not a range: #%s\n",
+	xptr = xmlXPtrEval(fragment, ctxt->xpctxt);
+	if (ctxt->xpctxt->lastError.code != XML_ERR_OK) {
+            if (ctxt->xpctxt->lastError.code == XML_ERR_NO_MEMORY)
+                xmlXIncludeErrMemory(ctxt);
+            else
+                xmlXIncludeErr(ctxt, ref->elem, XML_XINCLUDE_XPTR_FAILED,
+                               "XPointer evaluation failed: #%s\n",
                                fragment);
-                xmlXPathFreeContext(xptrctxt);
-                xmlFree(URL);
-                xmlFree(fragment);
-                return(-1);
-            case XPATH_NODESET:
-                if ((xptr->nodesetval == NULL) ||
-                    (xptr->nodesetval->nodeNr <= 0)) {
-                    xmlXPathFreeContext(xptrctxt);
-                    xmlFree(URL);
-                    xmlFree(fragment);
-                    return(-1);
-                }
-
-            case XPATH_RANGE:
-            case XPATH_LOCATIONSET:
+            goto error;
+	}
+        if (xptr == NULL)
+            goto done;
+	switch (xptr->type) {
+	    case XPATH_UNDEFINED:
+	    case XPATH_BOOLEAN:
+	    case XPATH_NUMBER:
+	    case XPATH_STRING:
+	    case XPATH_USERS:
+	    case XPATH_XSLT_TREE:
+		xmlXIncludeErr(ctxt, ref->elem, XML_XINCLUDE_XPTR_RESULT,
+			       "XPointer is not a range: #%s\n",
+			       fragment);
+                xmlXPathFreeObject(xptr);
+                goto error;
+	    case XPATH_NODESET:
                 break;
-        }
-        set = xptr->nodesetval;
-        if (set != NULL) {
-            for (i = 0;i < set->nodeNr;i++) {
-                if (set->nodeTab[i] == NULL)
-                    continue;
-                switch (set->nodeTab[i]->type) {
-                    case XML_TEXT_NODE:
-                    case XML_CDATA_SECTION_NODE:
-                    case XML_ENTITY_REF_NODE:
-                    case XML_ENTITY_NODE:
-                    case XML_PI_NODE:
-                    case XML_COMMENT_NODE:
-                    case XML_DOCUMENT_NODE:
-                    case XML_HTML_DOCUMENT_NODE:
-#ifdef LIBXML_DOCB_ENABLED
-                    case XML_DOCB_DOCUMENT_NODE:
-#endif
-                        continue;
-                    case XML_ELEMENT_NODE: {
-                        xmlChar *nodeBase;
-                        xmlNodePtr el = set->nodeTab[i];
 
-                        nodeBase = xmlNodeGetBase(el->doc, el);
-                        if (nodeBase != NULL) {
-                            if (!xmlStrEqual(nodeBase, el->doc->URL))
-                                xmlNodeSetBase(el, nodeBase);
-                            xmlFree(nodeBase);
-                        }
-                        continue;
-                    }
+	}
+	set = xptr->nodesetval;
+	if (set != NULL) {
+	    for (i = 0;i < set->nodeNr;i++) {
+		if (set->nodeTab[i] == NULL) /* shouldn't happen */
+		    continue;
+		switch (set->nodeTab[i]->type) {
+		    case XML_ELEMENT_NODE:
+		    case XML_TEXT_NODE:
+		    case XML_CDATA_SECTION_NODE:
+		    case XML_ENTITY_REF_NODE:
+		    case XML_ENTITY_NODE:
+		    case XML_PI_NODE:
+		    case XML_COMMENT_NODE:
+		    case XML_DOCUMENT_NODE:
+		    case XML_HTML_DOCUMENT_NODE:
+			continue;
 
-                    case XML_ATTRIBUTE_NODE:
-                        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                                       XML_XINCLUDE_XPTR_RESULT,
-                                       "XPointer selects an attribute: #%s\n",
-                                       fragment);
-                        set->nodeTab[i] = NULL;
-                        continue;
-                    case XML_NAMESPACE_DECL:
-                        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                                       XML_XINCLUDE_XPTR_RESULT,
-                                       "XPointer selects a namespace: #%s\n",
-                                       fragment);
-                        set->nodeTab[i] = NULL;
-                        continue;
-                    case XML_DOCUMENT_TYPE_NODE:
-                    case XML_DOCUMENT_FRAG_NODE:
-                    case XML_NOTATION_NODE:
-                    case XML_DTD_NODE:
-                    case XML_ELEMENT_DECL:
-                    case XML_ATTRIBUTE_DECL:
-                    case XML_ENTITY_DECL:
-                    case XML_XINCLUDE_START:
-                    case XML_XINCLUDE_END:
-                        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                                       XML_XINCLUDE_XPTR_RESULT,
-                                   "XPointer selects unexpected nodes: #%s\n",
-                                       fragment);
-                        set->nodeTab[i] = NULL;
-                        set->nodeTab[i] = NULL;
-                        continue; /* for */
-                }
-            }
-        }
-        if (doc == NULL) {
-            ctxt->incTab[nr]->xptr = xptr;
-            ctxt->incTab[nr]->inc = NULL;
-        } else {
-            ctxt->incTab[nr]->inc =
-                xmlXIncludeCopyXPointer(ctxt, ctxt->doc, doc, xptr);
-            xmlXPathFreeObject(xptr);
-        }
-        xmlXPathFreeContext(xptrctxt);
-        xmlFree(fragment);
+		    case XML_ATTRIBUTE_NODE:
+			xmlXIncludeErr(ctxt, ref->elem,
+			               XML_XINCLUDE_XPTR_RESULT,
+				       "XPointer selects an attribute: #%s\n",
+				       fragment);
+			goto xptr_error;
+		    case XML_NAMESPACE_DECL:
+			xmlXIncludeErr(ctxt, ref->elem,
+			               XML_XINCLUDE_XPTR_RESULT,
+				       "XPointer selects a namespace: #%s\n",
+				       fragment);
+			goto xptr_error;
+		    case XML_DOCUMENT_TYPE_NODE:
+		    case XML_DOCUMENT_FRAG_NODE:
+		    case XML_NOTATION_NODE:
+		    case XML_DTD_NODE:
+		    case XML_ELEMENT_DECL:
+		    case XML_ATTRIBUTE_DECL:
+		    case XML_ENTITY_DECL:
+		    case XML_XINCLUDE_START:
+		    case XML_XINCLUDE_END:
+                        /* shouldn't happen */
+			xmlXIncludeErr(ctxt, ref->elem,
+			               XML_XINCLUDE_XPTR_RESULT,
+				   "XPointer selects unexpected nodes: #%s\n",
+				       fragment);
+			goto xptr_error;
+		}
+	    }
+	}
+        ref->inc = xmlXIncludeCopyXPointer(ctxt, xptr, ref->base);
+xptr_error:
+        xmlXPathFreeObject(xptr);
     }
+
+done:
 #endif
 
-    /*
-     * Do the xml:base fixup if needed
-     */
-    if ((doc != NULL) && (URL != NULL) && (xmlStrchr(URL, (xmlChar) '/'))) {
-        xmlNodePtr node;
-        xmlChar *base;
-        xmlChar *curBase;
+    ret = 0;
 
-        /*
-         * The base is only adjusted if "necessary", i.e. if the xinclude node
-         * has a base specified, or the URL is relative
-         */
-        base = xmlGetNsProp(ctxt->incTab[nr]->ref, BAD_CAST "base",
-                        XML_XML_NAMESPACE);
-        if (base == NULL) {
-            /*
-             * No xml:base on the xinclude node, so we check whether the
-             * URI base is different than (relative to) the context base
-             */
-            curBase = xmlBuildRelativeURI(URL, ctxt->base);
-            if (curBase == NULL) {      /* Error return */
-                xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                       XML_XINCLUDE_HREF_URI,
-                       "trying to build relative URI from %s\n", URL);
-            } else {
-                /* If the URI doesn't contain a slash, it's not relative */
-                if (!xmlStrchr(curBase, (xmlChar) '/'))
-                    xmlFree(curBase);
-                else
-                    base = curBase;
-            }
-        }
-        if (base != NULL) {     /* Adjustment may be needed */
-            node = ctxt->incTab[nr]->inc;
-            while (node != NULL) {
-                /* Only work on element nodes */
-                if (node->type == XML_ELEMENT_NODE) {
-                    curBase = xmlNodeGetBase(node->doc, node);
-                    /* If no current base, set it */
-                    if (curBase == NULL) {
-                        xmlNodeSetBase(node, base);
-                    } else {
-                        /*
-                         * If the current base is the same as the
-                         * URL of the document, then reset it to be
-                         * the specified xml:base or the relative URI
-                         */
-                        if (xmlStrEqual(curBase, node->doc->URL)) {
-                            xmlNodeSetBase(node, base);
-                        } else {
-                            /*
-                             * If the element already has an xml:base
-                             * set, then relativise it if necessary
-                             */
-                            xmlChar *xmlBase;
-                            xmlBase = xmlGetNsProp(node,
-                                            BAD_CAST "base",
-                                            XML_XML_NAMESPACE);
-                            if (xmlBase != NULL) {
-                                xmlChar *relBase;
-                                relBase = xmlBuildURI(xmlBase, base);
-                                if (relBase == NULL) { /* error */
-                                    xmlXIncludeErr(ctxt, 
-                                                ctxt->incTab[nr]->ref,
-                                                XML_XINCLUDE_HREF_URI,
-                                        "trying to rebuild base from %s\n",
-                                                xmlBase);
-                                } else {
-                                    xmlNodeSetBase(node, relBase);
-                                    xmlFree(relBase);
-                                }
-                                xmlFree(xmlBase);
-                            }
-                        }
-                        xmlFree(curBase);
-                    }
-                }
-                node = node->next;
-            }
-            xmlFree(base);
-        }
-    }
-    if ((nr < ctxt->incNr) && (ctxt->incTab[nr]->doc != NULL) &&
-        (ctxt->incTab[nr]->count <= 1)) {
-#ifdef DEBUG_XINCLUDE
-        printf("freeing %s\n", ctxt->incTab[nr]->doc->URL);
-#endif
-        xmlFreeDoc(ctxt->incTab[nr]->doc);
-        ctxt->incTab[nr]->doc = NULL;
-    }
-    xmlFree(URL);
-    return(0);
+error:
+    return(ret);
 }
 
 /**
- * xmlXIncludeLoadTxt:
- * @ctxt:  the XInclude context
- * @url:  the associated URL
- * @nr:  the xinclude node number
- * 
  * Load the content, and store the result in the XInclude context
  *
- * Returns 0 in case of success, -1 in case of failure
+ * @param ctxt  the XInclude context
+ * @param ref  an XMLXincludeRefPtr
+ * @returns 0 in case of success, -1 in case of failure
  */
 static int
-xmlXIncludeLoadTxt(xmlXIncludeCtxtPtr ctxt, const xmlChar *url, int nr) {
+xmlXIncludeLoadTxt(xmlXIncludeCtxtPtr ctxt, xmlXIncludeRefPtr ref) {
     xmlParserInputBufferPtr buf;
-    xmlNodePtr node;
-    xmlURIPtr uri;
-    xmlChar *URL;
+    xmlNodePtr node = NULL;
+    const xmlChar *url = ref->URI;
     int i;
+    int ret = -1;
     xmlChar *encoding = NULL;
-    xmlCharEncoding enc = (xmlCharEncoding) 0;
-
-    /*
-     * Check the URL and remove any fragment identifier
-     */
-    uri = xmlParseURI((const char *)url);
-    if (uri == NULL) {
-        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, XML_XINCLUDE_HREF_URI,
-                       "invalid value URI %s\n", url);
-        return(-1);
-    }
-    if (uri->fragment != NULL) {
-        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, XML_XINCLUDE_TEXT_FRAGMENT,
-                       "fragment identifier forbidden for text: %s\n",
-                       (const xmlChar *) uri->fragment);
-        xmlFreeURI(uri);
-        return(-1);
-    }
-    URL = xmlSaveUri(uri);
-    xmlFreeURI(uri);
-    if (URL == NULL) {
-        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, XML_XINCLUDE_HREF_URI,
-                       "invalid value URI %s\n", url);
-        return(-1);
-    }
+    xmlCharEncodingHandlerPtr handler = NULL;
+    xmlParserCtxtPtr pctxt = NULL;
+    xmlParserInputPtr inputStream = NULL;
+    int len;
+    int res;
+    const xmlChar *content;
 
     /*
      * Handling of references to the local document are done
      * directly through ctxt->doc.
      */
-    if (URL[0] == 0) {
-        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                       XML_XINCLUDE_TEXT_DOCUMENT,
-                       "text serialization of document not available\n", NULL);
-        xmlFree(URL);
-        return(-1);
+    if (url[0] == 0) {
+	xmlXIncludeErr(ctxt, ref->elem, XML_XINCLUDE_TEXT_DOCUMENT,
+		       "text serialization of document not available\n", NULL);
+	goto error;
     }
 
     /*
-     * Prevent reloading twice the document.
+     * Prevent reloading the document twice.
      */
     for (i = 0; i < ctxt->txtNr; i++) {
-        if (xmlStrEqual(URL, ctxt->txturlTab[i])) {
-            node = xmlCopyNode(ctxt->txtTab[i], 1);
-            goto loaded;
-        }
+	if (xmlStrEqual(url, ctxt->txtTab[i].url)) {
+            node = xmlNewDocText(ctxt->doc, ctxt->txtTab[i].text);
+            if (node == NULL)
+                xmlXIncludeErrMemory(ctxt);
+	    goto loaded;
+	}
     }
+
     /*
      * Try to get the encoding if available
      */
-    if ((ctxt->incTab[nr] != NULL) && (ctxt->incTab[nr]->ref != NULL)) {
-        encoding = xmlGetProp(ctxt->incTab[nr]->ref, XINCLUDE_PARSE_ENCODING);
+    if (ref->elem != NULL) {
+	encoding = xmlXIncludeGetProp(ctxt, ref->elem, XINCLUDE_PARSE_ENCODING);
     }
     if (encoding != NULL) {
-        /*
-         * TODO: we should not have to remap to the xmlCharEncoding
-         *       predefined set, a better interface than
-         *       xmlParserInputBufferCreateFilename should allow any
-         *       encoding supported by iconv
-         */
-        enc = xmlParseCharEncoding((const char *) encoding);
-        if (enc == XML_CHAR_ENCODING_ERROR) {
-            xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref,
-                           XML_XINCLUDE_UNKNOWN_ENCODING,
-                           "encoding %s not supported\n", encoding);
-            xmlFree(encoding);
-            xmlFree(URL);
-            return(-1);
+        xmlParserErrors code;
+
+        code = xmlOpenCharEncodingHandler((const char *) encoding,
+                                          /* output */ 0, &handler);
+
+        if (code != XML_ERR_OK) {
+            if (code == XML_ERR_NO_MEMORY) {
+                xmlXIncludeErrMemory(ctxt);
+            } else if (code == XML_ERR_UNSUPPORTED_ENCODING) {
+                xmlXIncludeErr(ctxt, ref->elem, XML_XINCLUDE_UNKNOWN_ENCODING,
+                               "encoding %s not supported\n", encoding);
+                goto error;
+            } else {
+                xmlXIncludeErr(ctxt, ref->elem, code,
+                               "unexpected error from iconv or ICU\n", NULL);
+                goto error;
+            }
         }
-        xmlFree(encoding);
     }
 
     /*
      * Load it.
      */
-    buf = xmlParserInputBufferCreateFilename((const char *)URL, enc);
-    if (buf == NULL) {
-        xmlFree(URL);
-        return(-1);
+    pctxt = xmlNewParserCtxt();
+    if (pctxt == NULL) {
+        xmlXIncludeErrMemory(ctxt);
+        goto error;
     }
-    node = xmlNewText(NULL);
+    if (ctxt->errorHandler != NULL)
+        xmlCtxtSetErrorHandler(pctxt, ctxt->errorHandler, ctxt->errorCtxt);
+    if (ctxt->resourceLoader != NULL)
+        xmlCtxtSetResourceLoader(pctxt, ctxt->resourceLoader,
+                                 ctxt->resourceCtxt);
+
+    xmlCtxtUseOptions(pctxt, ctxt->parseFlags);
+
+    inputStream = xmlLoadResource(pctxt, (const char*) url, NULL,
+                                  XML_RESOURCE_XINCLUDE_TEXT);
+    if (inputStream == NULL) {
+        /*
+         * ENOENT only produces a warning which isn't reflected in errNo.
+         */
+        if (pctxt->errNo == XML_ERR_NO_MEMORY)
+            xmlXIncludeErrMemory(ctxt);
+        else if ((pctxt->errNo != XML_ERR_OK) &&
+                 (pctxt->errNo != XML_IO_ENOENT) &&
+                 (pctxt->errNo != XML_IO_UNKNOWN) &&
+                 (pctxt->errNo != XML_IO_NETWORK_ATTEMPT))
+            xmlXIncludeErr(ctxt, NULL, pctxt->errNo, "load error", NULL);
+	goto error;
+    }
+    buf = inputStream->buf;
+    if (buf == NULL)
+	goto error;
+    if (buf->encoder)
+	xmlCharEncCloseFunc(buf->encoder);
+    buf->encoder = handler;
+    handler = NULL;
+
+    node = xmlNewDocText(ctxt->doc, NULL);
+    if (node == NULL) {
+        xmlXIncludeErrMemory(ctxt);
+	goto error;
+    }
 
     /*
      * Scan all chars from the resource and add the to the node
      */
-    while (xmlParserInputBufferRead(buf, 128) > 0) {
-        int len;
-        const xmlChar *content;
-
-        content = xmlBufferContent(buf->buffer);
-        len = xmlBufferLength(buf->buffer);
-        for (i = 0;i < len;) {
-            int cur;
-            int l;
-
-            cur = xmlStringCurrentChar(NULL, &content[i], &l);
-            if (!IS_CHAR(cur)) {
-                xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref,
-                               XML_XINCLUDE_INVALID_CHAR,
-                               "%s contains invalid char\n", URL);
-            } else {
-                xmlNodeAddContentLen(node, &content[i], l);
-            }
-            i += l;
-        }
-        xmlBufferShrink(buf->buffer, len);
+    do {
+        res = xmlParserInputBufferRead(buf, 4096);
+    } while (res > 0);
+    if (res < 0) {
+        if (buf->error == XML_ERR_NO_MEMORY)
+            xmlXIncludeErrMemory(ctxt);
+        else
+            xmlXIncludeErr(ctxt, NULL, buf->error, "read error", NULL);
+        goto error;
     }
-    xmlFreeParserInputBuffer(buf);
-    xmlXIncludeAddTxt(ctxt, node, URL);
+
+    content = xmlBufContent(buf->buffer);
+    len = xmlBufUse(buf->buffer);
+    for (i = 0; i < len;) {
+        int cur;
+        int l;
+
+        l = len - i;
+        cur = xmlGetUTF8Char(&content[i], &l);
+        if ((cur < 0) || (!IS_CHAR(cur))) {
+            xmlXIncludeErr(ctxt, ref->elem, XML_XINCLUDE_INVALID_CHAR,
+                           "%s contains invalid char\n", url);
+            goto error;
+        }
+
+        i += l;
+    }
+
+    if (xmlNodeAddContentLen(node, content, len) < 0)
+        xmlXIncludeErrMemory(ctxt);
+
+    if (ctxt->txtNr >= ctxt->txtMax) {
+        xmlXIncludeTxt *tmp;
+        int newSize;
+
+        newSize = xmlGrowCapacity(ctxt->txtMax, sizeof(tmp[0]),
+                                  8, XML_MAX_ITEMS);
+        if (newSize < 0) {
+            xmlXIncludeErrMemory(ctxt);
+	    goto error;
+        }
+        tmp = xmlRealloc(ctxt->txtTab, newSize * sizeof(tmp[0]));
+        if (tmp == NULL) {
+            xmlXIncludeErrMemory(ctxt);
+	    goto error;
+        }
+        ctxt->txtMax = newSize;
+        ctxt->txtTab = tmp;
+    }
+    ctxt->txtTab[ctxt->txtNr].text = xmlStrdup(node->content);
+    if ((node->content != NULL) &&
+        (ctxt->txtTab[ctxt->txtNr].text == NULL)) {
+        xmlXIncludeErrMemory(ctxt);
+        goto error;
+    }
+    ctxt->txtTab[ctxt->txtNr].url = xmlStrdup(url);
+    if (ctxt->txtTab[ctxt->txtNr].url == NULL) {
+        xmlXIncludeErrMemory(ctxt);
+        xmlFree(ctxt->txtTab[ctxt->txtNr].text);
+        goto error;
+    }
+    ctxt->txtNr++;
 
 loaded:
     /*
      * Add the element as the replacement copy.
      */
-    ctxt->incTab[nr]->inc = node;
-    xmlFree(URL);
-    return(0);
+    ref->inc = node;
+    node = NULL;
+    ret = 0;
+
+error:
+    xmlFreeNode(node);
+    xmlFreeInputStream(inputStream);
+    xmlFreeParserCtxt(pctxt);
+    xmlCharEncCloseFunc(handler);
+    xmlFree(encoding);
+    return(ret);
 }
 
 /**
- * xmlXIncludeLoadFallback:
- * @ctxt:  the XInclude context
- * @fallback:  the fallback node
- * @nr:  the xinclude node number
- * 
  * Load the content of the fallback node, and store the result
  * in the XInclude context
  *
- * Returns 0 in case of success, -1 in case of failure
+ * @param ctxt  the XInclude context
+ * @param fallback  the fallback node
+ * @param ref  an XMLXincludeRefPtr
+ * @returns 0 in case of success, -1 in case of failure
  */
 static int
-xmlXIncludeLoadFallback(xmlXIncludeCtxtPtr ctxt, xmlNodePtr fallback, int nr) {
-    xmlXIncludeCtxtPtr newctxt;
+xmlXIncludeLoadFallback(xmlXIncludeCtxtPtr ctxt, xmlNodePtr fallback,
+                        xmlXIncludeRefPtr ref) {
     int ret = 0;
-    
-    if ((fallback == NULL) || (ctxt == NULL))
-        return(-1);
-    if (fallback->children != NULL) {
-        /*
-         * It's possible that the fallback also has 'includes'
-         * (Bug 129969), so we re-process the fallback just in case
-         */
-        newctxt = xmlXIncludeNewContext(ctxt->doc);
-        if (newctxt == NULL)
-            return (-1);
-        newctxt->base = xmlStrdup(ctxt->base);  /* Inherit the base from the existing context */
-        xmlXIncludeSetFlags(newctxt, ctxt->parseFlags);
-        ret = xmlXIncludeDoProcess(newctxt, ctxt->doc, fallback->children);
-        if (ctxt->nbErrors > 0)
-            ret = -1;
-        else if (ret > 0)
-            ret = 0;    /* xmlXIncludeDoProcess can return +ve number */
-        xmlXIncludeFreeContext(newctxt);
+    int oldNbErrors;
 
-        ctxt->incTab[nr]->inc = xmlDocCopyNodeList(ctxt->doc,
-                                                   fallback->children);
+    if ((fallback == NULL) || (fallback->type == XML_NAMESPACE_DECL) ||
+        (ctxt == NULL))
+	return(-1);
+    if (fallback->children != NULL) {
+	/*
+	 * It's possible that the fallback also has 'includes'
+	 * (Bug 129969), so we re-process the fallback just in case
+	 */
+        oldNbErrors = ctxt->nbErrors;
+	ref->inc = xmlXIncludeCopyNode(ctxt, fallback, 1, ref->base);
+	if (ctxt->nbErrors > oldNbErrors)
+	    ret = -1;
     } else {
-        ctxt->incTab[nr]->inc = NULL;
-        ctxt->incTab[nr]->emptyFb = 1;  /* flag empty callback */
+        ref->inc = NULL;
     }
+    ref->fallback = 1;
     return(ret);
 }
 
 /************************************************************************
- *                                                                      *
- *                      XInclude Processing                             *
- *                                                                      *
+ *									*
+ *			XInclude Processing				*
+ *									*
  ************************************************************************/
 
 /**
- * xmlXIncludePreProcessNode:
- * @ctxt: an XInclude context
- * @node: an XInclude node
+ * If the XInclude node wasn't processed yet, create a new RefPtr,
+ * add it to ctxt->incTab and load the included items.
  *
- * Implement the XInclude preprocessing, currently just adding the element
- * for further processing.
- *
- * Returns the result list or NULL in case of error
+ * @param ctxt  an XInclude context
+ * @param node  an XInclude node
+ * @returns the new or existing xmlXIncludeRef, or NULL in case of error.
  */
-static xmlNodePtr
-xmlXIncludePreProcessNode(xmlXIncludeCtxtPtr ctxt, xmlNodePtr node) {
-    xmlXIncludeAddNode(ctxt, node);
-    return(NULL);
+static xmlXIncludeRefPtr
+xmlXIncludeExpandNode(xmlXIncludeCtxtPtr ctxt, xmlNodePtr node) {
+    xmlXIncludeRefPtr ref;
+    int i;
+
+    if (ctxt->fatalErr)
+        return(NULL);
+    if (ctxt->depth >= XINCLUDE_MAX_DEPTH) {
+        xmlXIncludeErr(ctxt, node, XML_XINCLUDE_RECURSION,
+                       "maximum recursion depth exceeded\n", NULL);
+        ctxt->fatalErr = 1;
+        return(NULL);
+    }
+
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+    /*
+     * The XInclude engine offers no protection against exponential
+     * expansion attacks similar to "billion laughs". Avoid timeouts by
+     * limiting the total number of replacements when fuzzing.
+     *
+     * Unfortuately, a single XInclude can already result in quadratic
+     * behavior:
+     *
+     *     <doc xmlns:xi="http://www.w3.org/2001/XInclude">
+     *       <xi:include xpointer="xpointer(//e)"/>
+     *       <e>
+     *         <e>
+     *           <e>
+     *             <!-- more nested elements -->
+     *           </e>
+     *         </e>
+     *       </e>
+     *     </doc>
+     */
+    if (ctxt->incTotal >= 20)
+        return(NULL);
+    ctxt->incTotal++;
+#endif
+
+    for (i = 0; i < ctxt->incNr; i++) {
+        if (ctxt->incTab[i]->elem == node) {
+            if (ctxt->incTab[i]->expanding) {
+                xmlXIncludeErr(ctxt, node, XML_XINCLUDE_RECURSION,
+                               "inclusion loop detected\n", NULL);
+                return(NULL);
+            }
+            return(ctxt->incTab[i]);
+        }
+    }
+
+    ref = xmlXIncludeAddNode(ctxt, node);
+    if (ref == NULL)
+        return(NULL);
+    ref->expanding = 1;
+    ctxt->depth++;
+    xmlXIncludeLoadNode(ctxt, ref);
+    ctxt->depth--;
+    ref->expanding = 0;
+
+    return(ref);
 }
 
 /**
- * xmlXIncludeLoadNode:
- * @ctxt: an XInclude context
- * @nr: the node number
- *
  * Find and load the infoset replacement for the given node.
  *
- * Returns 0 if substitution succeeded, -1 if some processing failed
+ * @param ctxt  an XInclude context
+ * @param ref  an xmlXIncludeRef
+ * @returns 0 if substitution succeeded, -1 if some processing failed
  */
 static int
-xmlXIncludeLoadNode(xmlXIncludeCtxtPtr ctxt, int nr) {
+xmlXIncludeLoadNode(xmlXIncludeCtxtPtr ctxt, xmlXIncludeRefPtr ref) {
     xmlNodePtr cur;
-    xmlChar *href;
-    xmlChar *parse;
-    xmlChar *base;
-    xmlChar *oldBase;
-    xmlChar *URI;
-    int xml = 1; /* default Issue 64 */
     int ret;
 
-    if (ctxt == NULL)
-        return(-1);
-    if ((nr < 0) || (nr >= ctxt->incNr))
-        return(-1);
-    cur = ctxt->incTab[nr]->ref;
+    if ((ctxt == NULL) || (ref == NULL))
+	return(-1);
+    cur = ref->elem;
     if (cur == NULL)
-        return(-1);
+	return(-1);
 
-    /*
-     * read the attributes
-     */
-    href = xmlXIncludeGetProp(ctxt, cur, XINCLUDE_HREF);
-    if (href == NULL) {
-        href = xmlStrdup(BAD_CAST ""); /* @@@@ href is now optional */
-        if (href == NULL) 
-            return(-1);
-    }
-    parse = xmlXIncludeGetProp(ctxt, cur, XINCLUDE_PARSE);
-    if (parse != NULL) {
-        if (xmlStrEqual(parse, XINCLUDE_PARSE_XML))
-            xml = 1;
-        else if (xmlStrEqual(parse, XINCLUDE_PARSE_TEXT))
-            xml = 0;
-        else {
-            xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref,
-                           XML_XINCLUDE_PARSE_VALUE,
-                           "invalid value %s for 'parse'\n", parse);
-            if (href != NULL)
-                xmlFree(href);
-            if (parse != NULL)
-                xmlFree(parse);
-            return(-1);
-        }
-    }
-
-    /*
-     * compute the URI
-     */
-    base = xmlNodeGetBase(ctxt->doc, cur);
-    if (base == NULL) {
-        URI = xmlBuildURI(href, ctxt->doc->URL);
+    if (ref->xml) {
+	ret = xmlXIncludeLoadDoc(ctxt, ref);
+	/* xmlXIncludeGetFragment(ctxt, cur, URI); */
     } else {
-        URI = xmlBuildURI(href, base);
-    }
-    if (URI == NULL) {
-        xmlChar *escbase;
-        xmlChar *eschref;
-        /*
-         * Some escaping may be needed
-         */
-        escbase = xmlURIEscape(base);
-        eschref = xmlURIEscape(href);
-        URI = xmlBuildURI(eschref, escbase);
-        if (escbase != NULL)
-            xmlFree(escbase);
-        if (eschref != NULL)
-            xmlFree(eschref);
-    }
-    if (URI == NULL) {
-        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                       XML_XINCLUDE_HREF_URI, "failed build URL\n", NULL);
-        if (parse != NULL)
-            xmlFree(parse);
-        if (href != NULL)
-            xmlFree(href);
-        if (base != NULL)
-            xmlFree(base);
-        return(-1);
-    }
-#ifdef DEBUG_XINCLUDE
-    xmlGenericError(xmlGenericErrorContext, "parse: %s\n",
-            xml ? "xml": "text");
-    xmlGenericError(xmlGenericErrorContext, "URI: %s\n", URI);
-#endif
-
-    /*
-     * Save the base for this include (saving the current one)
-     */
-    oldBase = ctxt->base;
-    ctxt->base = base;
-
-    if (xml) {
-        ret = xmlXIncludeLoadDoc(ctxt, URI, nr);
-        /* xmlXIncludeGetFragment(ctxt, cur, URI); */
-    } else {
-        ret = xmlXIncludeLoadTxt(ctxt, URI, nr);
+	ret = xmlXIncludeLoadTxt(ctxt, ref);
     }
 
-    /*
-     * Restore the original base before checking for fallback
-     */
-    ctxt->base = oldBase;
-    
     if (ret < 0) {
-        xmlNodePtr children;
+	xmlNodePtr children;
 
-        /*
-         * Time to try a fallback if availble
-         */
-#ifdef DEBUG_XINCLUDE
-        xmlGenericError(xmlGenericErrorContext, "error looking for fallback\n");
-#endif
-        children = cur->children;
-        while (children != NULL) {
-            if ((children->type == XML_ELEMENT_NODE) &&
-                (children->ns != NULL) &&
-                (xmlStrEqual(children->name, XINCLUDE_FALLBACK)) &&
-                ((xmlStrEqual(children->ns->href, XINCLUDE_NS)) ||
-                 (xmlStrEqual(children->ns->href, XINCLUDE_OLD_NS)))) {
-                ret = xmlXIncludeLoadFallback(ctxt, children, nr);
-                if (ret == 0) 
-                    break;
-            }
-            children = children->next;
-        }
+	/*
+	 * Time to try a fallback if available
+	 */
+	children = cur->children;
+	while (children != NULL) {
+	    if ((children->type == XML_ELEMENT_NODE) &&
+		(children->ns != NULL) &&
+		(xmlStrEqual(children->name, XINCLUDE_FALLBACK)) &&
+		((xmlStrEqual(children->ns->href, XINCLUDE_NS)) ||
+		 (xmlStrEqual(children->ns->href, XINCLUDE_OLD_NS)))) {
+		ret = xmlXIncludeLoadFallback(ctxt, children, ref);
+		break;
+	    }
+	    children = children->next;
+	}
     }
     if (ret < 0) {
-        xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                       XML_XINCLUDE_NO_FALLBACK,
-                       "could not load %s, and no fallback was found\n",
-                       URI);
+	xmlXIncludeErr(ctxt, cur, XML_XINCLUDE_NO_FALLBACK,
+		       "could not load %s, and no fallback was found\n",
+		       ref->URI);
     }
 
-    /*
-     * Cleanup
-     */
-    if (URI != NULL)
-        xmlFree(URI);
-    if (parse != NULL)
-        xmlFree(parse);
-    if (href != NULL)
-        xmlFree(href);
-    if (base != NULL)
-        xmlFree(base);
     return(0);
 }
 
 /**
- * xmlXIncludeIncludeNode:
- * @ctxt: an XInclude context
- * @nr: the node number
+ * Implement the infoset replacement for the given node
  *
- * Inplement the infoset replacement for the given node
- *
- * Returns 0 if substitution succeeded, -1 if some processing failed
+ * @param ctxt  an XInclude context
+ * @param ref  an xmlXIncludeRef
+ * @returns 0 if substitution succeeded, -1 if some processing failed
  */
 static int
-xmlXIncludeIncludeNode(xmlXIncludeCtxtPtr ctxt, int nr) {
+xmlXIncludeIncludeNode(xmlXIncludeCtxtPtr ctxt, xmlXIncludeRefPtr ref) {
     xmlNodePtr cur, end, list, tmp;
 
-    if (ctxt == NULL)
-        return(-1);
-    if ((nr < 0) || (nr >= ctxt->incNr))
-        return(-1);
-    cur = ctxt->incTab[nr]->ref;
-    if (cur == NULL)
-        return(-1);
+    if ((ctxt == NULL) || (ref == NULL))
+	return(-1);
+    cur = ref->elem;
+    if ((cur == NULL) || (cur->type == XML_NAMESPACE_DECL))
+	return(-1);
 
-    /*
-     * If we stored an XPointer a late computation may be needed
-     */
-    if ((ctxt->incTab[nr]->inc == NULL) &&
-        (ctxt->incTab[nr]->xptr != NULL)) {
-        ctxt->incTab[nr]->inc =
-            xmlXIncludeCopyXPointer(ctxt, ctxt->doc, ctxt->doc,
-                                    ctxt->incTab[nr]->xptr);
-        xmlXPathFreeObject(ctxt->incTab[nr]->xptr);
-        ctxt->incTab[nr]->xptr = NULL;
-    }
-    list = ctxt->incTab[nr]->inc;
-    ctxt->incTab[nr]->inc = NULL;
+    list = ref->inc;
+    ref->inc = NULL;
 
     /*
      * Check against the risk of generating a multi-rooted document
      */
     if ((cur->parent != NULL) &&
-        (cur->parent->type != XML_ELEMENT_NODE)) {
-        int nb_elem = 0;
+	(cur->parent->type != XML_ELEMENT_NODE)) {
+	int nb_elem = 0;
 
-        tmp = list;
-        while (tmp != NULL) {
-            if (tmp->type == XML_ELEMENT_NODE)
-                nb_elem++;
-            tmp = tmp->next;
-        }
-        if (nb_elem > 1) {
-            xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref, 
-                           XML_XINCLUDE_MULTIPLE_ROOT,
-                       "XInclude error: would result in multiple root nodes\n",
-                           NULL);
-            return(-1);
-        }
+	tmp = list;
+	while (tmp != NULL) {
+	    if (tmp->type == XML_ELEMENT_NODE)
+		nb_elem++;
+	    tmp = tmp->next;
+	}
+        if (nb_elem != 1) {
+            if (nb_elem > 1)
+                xmlXIncludeErr(ctxt, ref->elem, XML_XINCLUDE_MULTIPLE_ROOT,
+                               "XInclude error: would result in multiple root "
+                               "nodes\n", NULL);
+            else
+                xmlXIncludeErr(ctxt, ref->elem, XML_XINCLUDE_MULTIPLE_ROOT,
+                               "XInclude error: would result in no root "
+                               "node\n", NULL);
+            xmlFreeNodeList(list);
+	    return(-1);
+	}
     }
 
     if (ctxt->parseFlags & XML_PARSE_NOXINCNODE) {
-        /*
-         * Add the list of nodes
-         */
-        while (list != NULL) {
-            end = list;
-            list = list->next;
+	/*
+	 * Add the list of nodes
+         *
+         * TODO: Coalesce text nodes unless we are streaming mode.
+	 */
+	while (list != NULL) {
+	    end = list;
+	    list = list->next;
 
-            xmlAddPrevSibling(cur, end);
-        }
-        xmlUnlinkNode(cur);
-        xmlFreeNode(cur);
+	    if (xmlAddPrevSibling(cur, end) == NULL) {
+                xmlUnlinkNode(end);
+                xmlFreeNode(end);
+                goto err_memory;
+            }
+	}
+	xmlUnlinkNode(cur);
+	xmlFreeNode(cur);
     } else {
-        /*
-         * Change the current node as an XInclude start one, and add an
-         * XInclude end one
-         */
-        cur->type = XML_XINCLUDE_START;
-        end = xmlNewDocNode(cur->doc, cur->ns, cur->name, NULL);
-        if (end == NULL) {
-            xmlXIncludeErr(ctxt, ctxt->incTab[nr]->ref,
-                           XML_XINCLUDE_BUILD_FAILED,
-                           "failed to build node\n", NULL);
-            return(-1);
-        }
-        end->type = XML_XINCLUDE_END;
-        xmlAddNextSibling(cur, end);
+        xmlNodePtr child, next;
 
-        /*
-         * Add the list of nodes
-         */
-        while (list != NULL) {
-            cur = list;
-            list = list->next;
-
-            xmlAddPrevSibling(end, cur);
+	/*
+	 * Change the current node as an XInclude start one, and add an
+	 * XInclude end one
+	 */
+        if (ref->fallback)
+            xmlUnsetProp(cur, BAD_CAST "href");
+	cur->type = XML_XINCLUDE_START;
+        /* Remove fallback children */
+        for (child = cur->children; child != NULL; child = next) {
+            next = child->next;
+            xmlUnlinkNode(child);
+            xmlFreeNode(child);
         }
+	end = xmlNewDocNode(cur->doc, cur->ns, cur->name, NULL);
+	if (end == NULL)
+            goto err_memory;
+	end->type = XML_XINCLUDE_END;
+	if (xmlAddNextSibling(cur, end) == NULL) {
+            xmlFreeNode(end);
+            goto err_memory;
+        }
+
+	/*
+	 * Add the list of nodes
+	 */
+	while (list != NULL) {
+	    cur = list;
+	    list = list->next;
+
+	    if (xmlAddPrevSibling(end, cur) == NULL) {
+                xmlUnlinkNode(cur);
+                xmlFreeNode(cur);
+                goto err_memory;
+            }
+	}
     }
 
-    
+
     return(0);
+
+err_memory:
+    xmlXIncludeErrMemory(ctxt);
+    xmlFreeNodeList(list);
+    return(-1);
 }
 
 /**
- * xmlXIncludeTestNode:
- * @ctxt: the XInclude processing context
- * @node: an XInclude node
- *
  * test if the node is an XInclude node
  *
- * Returns 1 true, 0 otherwise
+ * @param ctxt  the XInclude processing context
+ * @param node  an XInclude node
+ * @returns 1 true, 0 otherwise
  */
 static int
 xmlXIncludeTestNode(xmlXIncludeCtxtPtr ctxt, xmlNodePtr node) {
     if (node == NULL)
-        return(0);
+	return(0);
     if (node->type != XML_ELEMENT_NODE)
-        return(0);
+	return(0);
     if (node->ns == NULL)
-        return(0);
+	return(0);
     if ((xmlStrEqual(node->ns->href, XINCLUDE_NS)) ||
         (xmlStrEqual(node->ns->href, XINCLUDE_OLD_NS))) {
-        if (xmlStrEqual(node->ns->href, XINCLUDE_OLD_NS)) {
-            if (ctxt->legacy == 0) {
-#if 0 /* wait for the XML Core Working Group to get something stable ! */
-                xmlXIncludeWarn(ctxt, node, XML_XINCLUDE_DEPRECATED_NS,
-                       "Deprecated XInclude namespace found, use %s",
-                                XINCLUDE_NS);
-#endif
-                ctxt->legacy = 1;
-            }
-        }
-        if (xmlStrEqual(node->name, XINCLUDE_NODE)) {
-            xmlNodePtr child = node->children;
-            int nb_fallback = 0;
+	if (xmlStrEqual(node->ns->href, XINCLUDE_OLD_NS)) {
+	    if (ctxt->legacy == 0) {
+	        ctxt->legacy = 1;
+	    }
+	}
+	if (xmlStrEqual(node->name, XINCLUDE_NODE)) {
+	    xmlNodePtr child = node->children;
+	    int nb_fallback = 0;
 
-            while (child != NULL) {
-                if ((child->type == XML_ELEMENT_NODE) &&
-                    (child->ns != NULL) &&
-                    ((xmlStrEqual(child->ns->href, XINCLUDE_NS)) ||
-                     (xmlStrEqual(child->ns->href, XINCLUDE_OLD_NS)))) {
-                    if (xmlStrEqual(child->name, XINCLUDE_NODE)) {
-                        xmlXIncludeErr(ctxt, node,
-                                       XML_XINCLUDE_INCLUDE_IN_INCLUDE,
-                                       "%s has an 'include' child\n",
-                                       XINCLUDE_NODE);
-                        return(0);
-                    }
-                    if (xmlStrEqual(child->name, XINCLUDE_FALLBACK)) {
-                        nb_fallback++;
-                    }
-                }
-                child = child->next;
-            }
-            if (nb_fallback > 1) {
-                xmlXIncludeErr(ctxt, node, XML_XINCLUDE_FALLBACKS_IN_INCLUDE,
-                               "%s has multiple fallback children\n",
-                               XINCLUDE_NODE);
-                return(0);
-            }
-            return(1);
-        }
-        if (xmlStrEqual(node->name, XINCLUDE_FALLBACK)) {
-            if ((node->parent == NULL) ||
-                (node->parent->type != XML_ELEMENT_NODE) ||
-                (node->parent->ns == NULL) ||
-                ((!xmlStrEqual(node->parent->ns->href, XINCLUDE_NS)) &&
-                 (!xmlStrEqual(node->parent->ns->href, XINCLUDE_OLD_NS))) ||
-                (!xmlStrEqual(node->parent->name, XINCLUDE_NODE))) {
-                xmlXIncludeErr(ctxt, node,
-                               XML_XINCLUDE_FALLBACK_NOT_IN_INCLUDE,
-                               "%s is not the child of an 'include'\n",
-                               XINCLUDE_FALLBACK);
-            }
-        }
+	    while (child != NULL) {
+		if ((child->type == XML_ELEMENT_NODE) &&
+		    (child->ns != NULL) &&
+		    ((xmlStrEqual(child->ns->href, XINCLUDE_NS)) ||
+		     (xmlStrEqual(child->ns->href, XINCLUDE_OLD_NS)))) {
+		    if (xmlStrEqual(child->name, XINCLUDE_NODE)) {
+			xmlXIncludeErr(ctxt, node,
+			               XML_XINCLUDE_INCLUDE_IN_INCLUDE,
+				       "%s has an 'include' child\n",
+				       XINCLUDE_NODE);
+			return(0);
+		    }
+		    if (xmlStrEqual(child->name, XINCLUDE_FALLBACK)) {
+			nb_fallback++;
+		    }
+		}
+		child = child->next;
+	    }
+	    if (nb_fallback > 1) {
+		xmlXIncludeErr(ctxt, node, XML_XINCLUDE_FALLBACKS_IN_INCLUDE,
+			       "%s has multiple fallback children\n",
+		               XINCLUDE_NODE);
+		return(0);
+	    }
+	    return(1);
+	}
+	if (xmlStrEqual(node->name, XINCLUDE_FALLBACK)) {
+	    if ((node->parent == NULL) ||
+		(node->parent->type != XML_ELEMENT_NODE) ||
+		(node->parent->ns == NULL) ||
+		((!xmlStrEqual(node->parent->ns->href, XINCLUDE_NS)) &&
+		 (!xmlStrEqual(node->parent->ns->href, XINCLUDE_OLD_NS))) ||
+		(!xmlStrEqual(node->parent->name, XINCLUDE_NODE))) {
+		xmlXIncludeErr(ctxt, node,
+		               XML_XINCLUDE_FALLBACK_NOT_IN_INCLUDE,
+			       "%s is not the child of an 'include'\n",
+			       XINCLUDE_FALLBACK);
+	    }
+	}
     }
     return(0);
 }
 
 /**
- * xmlXIncludeDoProcess:
- * @ctxt: the XInclude processing context
- * @doc: an XML document
- * @tree: the top of the tree to process
+ * Implement the XInclude substitution on the XML document `doc`
  *
- * Implement the XInclude substitution on the XML document @doc
- *
- * Returns 0 if no substitution were done, -1 if some processing failed
+ * @param ctxt  the XInclude processing context
+ * @param tree  the top of the tree to process
+ * @returns 0 if no substitution were done, -1 if some processing failed
  *    or the number of substitutions done.
  */
 static int
-xmlXIncludeDoProcess(xmlXIncludeCtxtPtr ctxt, xmlDocPtr doc, xmlNodePtr tree) {
+xmlXIncludeDoProcess(xmlXIncludeCtxtPtr ctxt, xmlNodePtr tree) {
+    xmlXIncludeRefPtr ref;
     xmlNodePtr cur;
     int ret = 0;
     int i, start;
 
-    if ((doc == NULL) || (tree == NULL))
-        return(-1);
-    if (ctxt == NULL)
-        return(-1);
-
-    if (doc->URL != NULL) {
-        ret = xmlXIncludeURLPush(ctxt, doc->URL);
-        if (ret < 0)
-            return(-1);
-    }
-    start = ctxt->incNr;
-
     /*
      * First phase: lookup the elements in the document
      */
+    start = ctxt->incNr;
     cur = tree;
-    if (xmlXIncludeTestNode(ctxt, cur) == 1)
-        xmlXIncludePreProcessNode(ctxt, cur);
-    while ((cur != NULL) && (cur != tree->parent)) {
-        /* TODO: need to work on entities -> stack */
-        if ((cur->children != NULL) &&
-            (cur->children->type != XML_ENTITY_DECL) &&
-            (cur->children->type != XML_XINCLUDE_START) &&
-            (cur->children->type != XML_XINCLUDE_END)) {
+    do {
+	/* TODO: need to work on entities -> stack */
+        if (xmlXIncludeTestNode(ctxt, cur) == 1) {
+            ref = xmlXIncludeExpandNode(ctxt, cur);
+            /*
+             * Mark direct includes.
+             */
+            if (ref != NULL)
+                ref->replace = 1;
+        } else if ((cur->children != NULL) &&
+                   ((cur->type == XML_DOCUMENT_NODE) ||
+                    (cur->type == XML_ELEMENT_NODE))) {
             cur = cur->children;
-            if (xmlXIncludeTestNode(ctxt, cur))
-                xmlXIncludePreProcessNode(ctxt, cur);
-        } else if (cur->next != NULL) {
-            cur = cur->next;
-            if (xmlXIncludeTestNode(ctxt, cur))
-                xmlXIncludePreProcessNode(ctxt, cur);
-        } else {
+            continue;
+        }
+        do {
             if (cur == tree)
                 break;
-            do {
-                cur = cur->parent;
-                if ((cur == NULL) || (cur == tree->parent))
-                    break; /* do */
-                if (cur->next != NULL) {
-                    cur = cur->next;
-                    if (xmlXIncludeTestNode(ctxt, cur))
-                        xmlXIncludePreProcessNode(ctxt, cur);
-                    break; /* do */
-                }
-            } while (cur != NULL);
+            if (cur->next != NULL) {
+                cur = cur->next;
+                break;
+            }
+            cur = cur->parent;
+        } while (cur != NULL);
+    } while ((cur != NULL) && (cur != tree));
+
+    /*
+     * Second phase: extend the original document infoset.
+     */
+    for (i = start; i < ctxt->incNr; i++) {
+	if (ctxt->incTab[i]->replace != 0) {
+            xmlXIncludeIncludeNode(ctxt, ctxt->incTab[i]);
+            ctxt->incTab[i]->replace = 0;
+        } else {
+            /*
+             * Ignore includes which were added indirectly, for example
+             * inside xi:fallback elements.
+             */
+            if (ctxt->incTab[i]->inc != NULL) {
+                xmlFreeNodeList(ctxt->incTab[i]->inc);
+                ctxt->incTab[i]->inc = NULL;
+            }
         }
+	ret++;
     }
 
-    /*
-     * Second Phase : collect the infosets fragments
-     */
-    for (i = start;i < ctxt->incNr; i++) {
-        xmlXIncludeLoadNode(ctxt, i);
-        ret++;
+    if (ctxt->isStream) {
+        /*
+         * incTab references nodes which will eventually be deleted in
+         * streaming mode. The table is only required for XPointer
+         * expressions which aren't allowed in streaming mode.
+         */
+        for (i = 0;i < ctxt->incNr;i++) {
+            xmlXIncludeFreeRef(ctxt->incTab[i]);
+        }
+        ctxt->incNr = 0;
     }
 
-    /*
-     * Third phase: extend the original document infoset.
-     *
-     * Originally we bypassed the inclusion if there were any errors
-     * encountered on any of the XIncludes.  A bug was raised (bug
-     * 132588) requesting that we output the XIncludes without error,
-     * so the check for inc!=NULL || xptr!=NULL was put in.  This may
-     * give some other problems in the future, but for now it seems to
-     * work ok.
-     *
-     */
-    for (i = ctxt->incBase;i < ctxt->incNr; i++) {
-        if ((ctxt->incTab[i]->inc != NULL) ||
-                (ctxt->incTab[i]->xptr != NULL) ||
-                (ctxt->incTab[i]->emptyFb != 0))        /* (empty fallback) */
-            xmlXIncludeIncludeNode(ctxt, i);
-    }
-
-    if (doc->URL != NULL)
-        xmlXIncludeURLPop(ctxt);
     return(ret);
 }
 
 /**
- * xmlXIncludeSetFlags:
- * @ctxt:  an XInclude processing context
- * @flags: a set of xmlParserOption used for parsing XML includes
+ * Implement the XInclude substitution on the XML document `doc`
  *
- * Set the flags used for further processing of XML resources.
+ * @param ctxt  the XInclude processing context
+ * @param tree  the top of the tree to process
+ * @returns 0 if no substitution were done, -1 if some processing failed
+ *    or the number of substitutions done.
+ */
+static int
+xmlXIncludeDoProcessRoot(xmlXIncludeCtxtPtr ctxt, xmlNodePtr tree) {
+    if ((tree == NULL) || (tree->type == XML_NAMESPACE_DECL))
+	return(-1);
+    if (ctxt == NULL)
+	return(-1);
+
+    return(xmlXIncludeDoProcess(ctxt, tree));
+}
+
+/**
+ * @since 2.13.0
  *
- * Returns 0 in case of success and -1 in case of error.
+ * @param ctxt  an XInclude processing context
+ * @returns the last error code.
  */
 int
-xmlXIncludeSetFlags(xmlXIncludeCtxtPtr ctxt, int flags) {
+xmlXIncludeGetLastError(xmlXIncludeCtxt *ctxt) {
+    if (ctxt == NULL)
+        return(XML_ERR_ARGUMENT);
+    return(ctxt->errNo);
+}
+
+/**
+ * Register a callback function that will be called on errors and
+ * warnings. If handler is NULL, the error handler will be deactivated.
+ *
+ * @since 2.13.0
+ * @param ctxt  an XInclude processing context
+ * @param handler  error handler
+ * @param data  user data which will be passed to the handler
+ */
+void
+xmlXIncludeSetErrorHandler(xmlXIncludeCtxt *ctxt,
+                           xmlStructuredErrorFunc handler, void *data) {
+    if (ctxt == NULL)
+        return;
+    ctxt->errorHandler = handler;
+    ctxt->errorCtxt = data;
+}
+
+/**
+ * Register a callback function that will be called to load included
+ * documents.
+ *
+ * @since 2.14.0
+ * @param ctxt  an XInclude processing context
+ * @param loader  resource loader
+ * @param data  user data which will be passed to the loader
+ */
+void
+xmlXIncludeSetResourceLoader(xmlXIncludeCtxt *ctxt,
+                             xmlResourceLoader loader, void *data) {
+    if (ctxt == NULL)
+        return;
+    ctxt->resourceLoader = loader;
+    ctxt->resourceCtxt = data;
+}
+
+/**
+ * Set the flags used for further processing of XML resources.
+ *
+ * @param ctxt  an XInclude processing context
+ * @param flags  a set of xmlParserOption used for parsing XML includes
+ * @returns 0 in case of success and -1 in case of error.
+ */
+int
+xmlXIncludeSetFlags(xmlXIncludeCtxt *ctxt, int flags) {
     if (ctxt == NULL)
         return(-1);
     ctxt->parseFlags = flags;
     return(0);
 }
- 
+
 /**
- * xmlXIncludeProcessFlagsData:
- * @doc: an XML document
- * @flags: a set of xmlParserOption used for parsing XML includes
- * @data: application data that will be passed to the parser context
- *        in the _private field of the parser context(s)
+ * In streaming mode, XPointer expressions aren't allowed.
  *
- * Implement the XInclude substitution on the XML document @doc
- *
- * Returns 0 if no substitution were done, -1 if some processing failed
- *    or the number of substitutions done.
+ * @param ctxt  an XInclude processing context
+ * @param mode  whether streaming mode should be enabled
+ * @returns 0 in case of success and -1 in case of error.
  */
 int
-xmlXIncludeProcessFlagsData(xmlDocPtr doc, int flags, void *data) {
+xmlXIncludeSetStreamingMode(xmlXIncludeCtxt *ctxt, int mode) {
+    if (ctxt == NULL)
+        return(-1);
+    ctxt->isStream = !!mode;
+    return(0);
+}
+
+/**
+ * Implement the XInclude substitution on the XML node `tree`
+ *
+ * @param tree  an XML node
+ * @param flags  a set of xmlParserOption used for parsing XML includes
+ * @param data  application data that will be passed to the parser context
+ *        in the _private field of the parser context(s)
+ * @returns 0 if no substitution were done, -1 if some processing failed
+ *    or the number of substitutions done.
+ */
+
+int
+xmlXIncludeProcessTreeFlagsData(xmlNode *tree, int flags, void *data) {
     xmlXIncludeCtxtPtr ctxt;
-    xmlNodePtr tree;
     int ret = 0;
 
-    if (doc == NULL)
+    if ((tree == NULL) || (tree->type == XML_NAMESPACE_DECL) ||
+        (tree->doc == NULL))
         return(-1);
-    tree = xmlDocGetRootElement(doc);
-    if (tree == NULL)
-        return(-1);
-    ctxt = xmlXIncludeNewContext(doc);
+
+    ctxt = xmlXIncludeNewContext(tree->doc);
     if (ctxt == NULL)
         return(-1);
     ctxt->_private = data;
-    ctxt->base = xmlStrdup((xmlChar *)doc->URL);
     xmlXIncludeSetFlags(ctxt, flags);
-    ret = xmlXIncludeDoProcess(ctxt, doc, tree);
+    ret = xmlXIncludeDoProcessRoot(ctxt, tree);
     if ((ret >= 0) && (ctxt->nbErrors > 0))
         ret = -1;
 
@@ -2454,102 +2081,113 @@ xmlXIncludeProcessFlagsData(xmlDocPtr doc, int flags, void *data) {
 }
 
 /**
- * xmlXIncludeProcessFlags:
- * @doc: an XML document
- * @flags: a set of xmlParserOption used for parsing XML includes
+ * Implement the XInclude substitution on the XML document `doc`
  *
- * Implement the XInclude substitution on the XML document @doc
- *
- * Returns 0 if no substitution were done, -1 if some processing failed
+ * @param doc  an XML document
+ * @param flags  a set of xmlParserOption used for parsing XML includes
+ * @param data  application data that will be passed to the parser context
+ *        in the _private field of the parser context(s)
+ * @returns 0 if no substitution were done, -1 if some processing failed
  *    or the number of substitutions done.
  */
 int
-xmlXIncludeProcessFlags(xmlDocPtr doc, int flags) {
+xmlXIncludeProcessFlagsData(xmlDoc *doc, int flags, void *data) {
+    xmlNodePtr tree;
+
+    if (doc == NULL)
+	return(-1);
+    tree = xmlDocGetRootElement(doc);
+    if (tree == NULL)
+	return(-1);
+    return(xmlXIncludeProcessTreeFlagsData(tree, flags, data));
+}
+
+/**
+ * Implement the XInclude substitution on the XML document `doc`
+ *
+ * @param doc  an XML document
+ * @param flags  a set of xmlParserOption used for parsing XML includes
+ * @returns 0 if no substitution were done, -1 if some processing failed
+ *    or the number of substitutions done.
+ */
+int
+xmlXIncludeProcessFlags(xmlDoc *doc, int flags) {
     return xmlXIncludeProcessFlagsData(doc, flags, NULL);
 }
 
 /**
- * xmlXIncludeProcess:
- * @doc: an XML document
+ * Implement the XInclude substitution on the XML document `doc`
  *
- * Implement the XInclude substitution on the XML document @doc
- *
- * Returns 0 if no substitution were done, -1 if some processing failed
+ * @param doc  an XML document
+ * @returns 0 if no substitution were done, -1 if some processing failed
  *    or the number of substitutions done.
  */
 int
-xmlXIncludeProcess(xmlDocPtr doc) {
-    return(xmlXIncludeProcessFlags(doc, 0));
+xmlXIncludeProcess(xmlDoc *doc) {
+    return(xmlXIncludeProcessFlags(doc, doc ? doc->parseFlags : 0));
 }
 
 /**
- * xmlXIncludeProcessTreeFlags:
- * @tree: a node in an XML document
- * @flags: a set of xmlParserOption used for parsing XML includes
- *
  * Implement the XInclude substitution for the given subtree
  *
- * Returns 0 if no substitution were done, -1 if some processing failed
+ * @param tree  a node in an XML document
+ * @param flags  a set of xmlParserOption used for parsing XML includes
+ * @returns 0 if no substitution were done, -1 if some processing failed
  *    or the number of substitutions done.
  */
 int
-xmlXIncludeProcessTreeFlags(xmlNodePtr tree, int flags) {
+xmlXIncludeProcessTreeFlags(xmlNode *tree, int flags) {
     xmlXIncludeCtxtPtr ctxt;
     int ret = 0;
 
-    if ((tree == NULL) || (tree->doc == NULL))
-        return(-1);
+    if ((tree == NULL) || (tree->type == XML_NAMESPACE_DECL) ||
+        (tree->doc == NULL))
+	return(-1);
     ctxt = xmlXIncludeNewContext(tree->doc);
     if (ctxt == NULL)
-        return(-1);
-    ctxt->base = xmlNodeGetBase(tree->doc, tree);
+	return(-1);
     xmlXIncludeSetFlags(ctxt, flags);
-    ret = xmlXIncludeDoProcess(ctxt, tree->doc, tree);
+    ret = xmlXIncludeDoProcessRoot(ctxt, tree);
     if ((ret >= 0) && (ctxt->nbErrors > 0))
-        ret = -1;
+	ret = -1;
 
     xmlXIncludeFreeContext(ctxt);
     return(ret);
 }
 
 /**
- * xmlXIncludeProcessTree:
- * @tree: a node in an XML document
- *
  * Implement the XInclude substitution for the given subtree
  *
- * Returns 0 if no substitution were done, -1 if some processing failed
+ * @param tree  a node in an XML document
+ * @returns 0 if no substitution were done, -1 if some processing failed
  *    or the number of substitutions done.
  */
 int
-xmlXIncludeProcessTree(xmlNodePtr tree) {
-    return(xmlXIncludeProcessTreeFlags(tree, 0));
+xmlXIncludeProcessTree(xmlNode *tree) {
+    return(xmlXIncludeProcessTreeFlags(tree, (tree && tree->doc) ? tree->doc->parseFlags : 0));
 }
 
 /**
- * xmlXIncludeProcessNode:
- * @ctxt: an existing XInclude context
- * @node: a node in an XML document
- *
  * Implement the XInclude substitution for the given subtree reusing
- * the informations and data coming from the given context.
+ * the information and data coming from the given context.
  *
- * Returns 0 if no substitution were done, -1 if some processing failed
+ * @param ctxt  an existing XInclude context
+ * @param node  a node in an XML document
+ * @returns 0 if no substitution were done, -1 if some processing failed
  *    or the number of substitutions done.
  */
 int
-xmlXIncludeProcessNode(xmlXIncludeCtxtPtr ctxt, xmlNodePtr node) {
+xmlXIncludeProcessNode(xmlXIncludeCtxt *ctxt, xmlNode *node) {
     int ret = 0;
 
-    if ((node == NULL) || (node->doc == NULL) || (ctxt == NULL))
-        return(-1);
-    ret = xmlXIncludeDoProcess(ctxt, node->doc, node);
+    if ((node == NULL) || (node->type == XML_NAMESPACE_DECL) ||
+        (node->doc == NULL) || (ctxt == NULL))
+	return(-1);
+    ret = xmlXIncludeDoProcessRoot(ctxt, node);
     if ((ret >= 0) && (ctxt->nbErrors > 0))
-        ret = -1;
+	ret = -1;
     return(ret);
 }
 
 #else /* !LIBXML_XINCLUDE_ENABLED */
 #endif
-#define bottom_xinclude
-#include "elfgcchack.h"

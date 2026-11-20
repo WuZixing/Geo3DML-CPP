@@ -1,5 +1,6 @@
 #include <g3dxml/XMLReaderHelper.h>
 #include <libxml/xmlreader.h>
+#include "Win32PathHelper.h"
 #include <fstream>
 #include <sstream>
 #include <cmath>
@@ -12,42 +13,13 @@
 
 using namespace g3dxml;
 
-#if defined(_WIN32)
-#include <windows.h>
-/**
-* __xmlIOWin32UTF8ToWChar:
-* @u8String:  uft-8 string
-*
-* Convert a string from utf-8 to wchar (WINDOWS ONLY!)
-*/
-static wchar_t *
-__Win32UTF8ToWChar(const char *u8String) {
-	wchar_t *wString = NULL;
-
-	if (u8String) {
-		int wLen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, u8String, -1, NULL, 0);
-		if (wLen) {
-			wString = (wchar_t*)malloc(wLen * sizeof(wchar_t));
-			if (wString) {
-				if (MultiByteToWideChar(CP_UTF8, 0, u8String, -1, wString, wLen) == 0) {
-					free(wString);
-					wString = NULL;
-				}
-			}
-		}
-	}
-
-	return wString;
-}
-#endif
-
 std::string XMLReaderHelper::DectectFileEncoding(const std::string& filePath) {
 #if defined(_WIN32)
 	std::ifstream f;
-	wchar_t* wPath = __Win32UTF8ToWChar(filePath.c_str());
+	wchar_t* wPath = Win32UTF8ToWChar(filePath.c_str());
 	if (wPath) {
 		f.open(wPath);
-		free(wPath);
+		std::free(wPath);
 		wPath = NULL;
 	} else {
 		f.open(filePath);
@@ -114,12 +86,12 @@ std::string XMLReaderHelper::FormatErrorMessageAboutEncoding(const std::string& 
 
 bool XMLReaderHelper::IsRelativePath(const std::string& path) {
 #if defined(_WIN32)
-	wchar_t* wPath = __xmlIOWin32UTF8ToWChar(path.c_str());
+	wchar_t* wPath = Win32UTF8ToWChar(path.c_str());
 	if (wPath == NULL) {
 		return true;
 	}
 	std::wstring widePath(wPath);
-	xmlFree(wPath);
+	std::free(wPath);
 	if (widePath.size() >= 2 && widePath[0] == L'\\' && widePath[1] == L'\\') {
 		return false;
 	}

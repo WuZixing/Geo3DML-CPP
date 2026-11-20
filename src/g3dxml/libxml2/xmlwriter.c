@@ -5,41 +5,38 @@
  * For license and disclaimer see the license and disclaimer of
  * libxml2.
  *
- * alfred@mickautsch.de
+ * Author: Alfred Mickautsch
  */
 
 #define IN_LIBXML
-#include <string.h>
-
 #include "libxml.h"
+#include <string.h>
+#include <stdarg.h>
+
 #include <libxml/xmlmemory.h>
 #include <libxml/parser.h>
+#include <libxml/parserInternals.h>
 #include <libxml/uri.h>
 #include <libxml/HTMLtree.h>
+#include <libxml/SAX2.h>
 
 #ifdef LIBXML_WRITER_ENABLED
 
 #include <libxml/xmlwriter.h>
 
+#include "private/buf.h"
+#include "private/enc.h"
+#include "private/error.h"
+#include "private/save.h"
+
 #define B64LINELEN 72
 #define B64CRLF "\r\n"
 
-/*
- * The following VA_COPY was coded following an example in
- * the Samba project.  It may not be sufficient for some
- * esoteric implementations of va_list (i.e. it may need
- * something involving a memcpy) but (hopefully) will be
- * sufficient for libxml2.
- */
-#ifndef VA_COPY
-  #ifdef HAVE_VA_COPY
-    #define VA_COPY(dest, src) va_copy(dest, src)
+#ifndef va_copy
+  #ifdef __va_copy
+    #define va_copy(dest, src) __va_copy(dest, src)
   #else
-    #ifdef HAVE___VA_COPY
-      #define VA_COPY(dest,src) __va_copy(dest, src)
-    #else
-      #define VA_COPY(dest,src) (dest) = (src)
-    #endif
+    #define va_copy(dest, src) memcpy(&(dest), &(src), sizeof(va_list))
   #endif
 #endif
 
@@ -97,14 +94,15 @@ struct _xmlTextWriter {
 static void xmlFreeTextWriterStackEntry(xmlLinkPtr lk);
 static int xmlCmpTextWriterStackEntry(const void *data0,
                                       const void *data1);
+static int xmlTextWriterOutputNSDecl(xmlTextWriterPtr writer);
 static void xmlFreeTextWriterNsStackEntry(xmlLinkPtr lk);
 static int xmlCmpTextWriterNsStackEntry(const void *data0,
                                         const void *data1);
 static int xmlTextWriterWriteDocCallback(void *context,
-                                         const xmlChar * str, int len);
+                                         const char *str, int len);
 static int xmlTextWriterCloseDocCallback(void *context);
 
-static xmlChar *xmlTextWriterVSprintf(const char *format, va_list argptr);
+static xmlChar *xmlTextWriterVSprintf(const char *format, va_list argptr) LIBXML_ATTR_FORMAT(1,0);
 static int xmlOutputBufferWriteBase64(xmlOutputBufferPtr out, int len,
                                       const unsigned char *data);
 static void xmlTextWriterStartDocumentCallback(void *ctx);
@@ -114,62 +112,58 @@ static int
                                        xmlTextWriterStackEntry * p);
 
 /**
- * xmlWriterErrMsg:
- * @ctxt:  a writer context
- * @error:  the error number
- * @msg:  the error message
- *
  * Handle a writer error
+ *
+ * @param ctxt  a writer context
+ * @param error  the error number
+ * @param msg  the error message
  */
 static void
 xmlWriterErrMsg(xmlTextWriterPtr ctxt, xmlParserErrors error,
                const char *msg)
 {
-    if (ctxt != NULL) {
-        __xmlRaiseError(NULL, NULL, NULL, ctxt->ctxt,
-                    NULL, XML_FROM_WRITER, error, XML_ERR_FATAL,
-                    NULL, 0, NULL, NULL, NULL, 0, 0, msg);
-    } else {
-        __xmlRaiseError(NULL, NULL, NULL, NULL, NULL, XML_FROM_WRITER, error,
-                    XML_ERR_FATAL, NULL, 0, NULL, NULL, NULL, 0, 0, msg);
-    }
+    xmlParserCtxtPtr pctxt = NULL;
+
+    if (ctxt != NULL)
+        pctxt = ctxt->ctxt;
+
+    xmlRaiseError(NULL, NULL, NULL, pctxt,
+                  NULL, XML_FROM_WRITER, error, XML_ERR_FATAL,
+                  NULL, 0, NULL, NULL, NULL, 0, 0, "%s", msg);
 }
 
 /**
- * xmlWriterErrMsgInt:
- * @ctxt:  a writer context
- * @error:  the error number
- * @msg:  the error message
- * @val:  an int
- *
  * Handle a writer error
+ *
+ * @param ctxt  a writer context
+ * @param error  the error number
+ * @param msg  the error message
+ * @param val  an int
  */
-static void
+static void LIBXML_ATTR_FORMAT(3,0)
 xmlWriterErrMsgInt(xmlTextWriterPtr ctxt, xmlParserErrors error,
                const char *msg, int val)
 {
-    if (ctxt != NULL) {
-        __xmlRaiseError(NULL, NULL, NULL, ctxt->ctxt,
-                    NULL, XML_FROM_WRITER, error, XML_ERR_FATAL,
-                    NULL, 0, NULL, NULL, NULL, val, 0, msg, val);
-    } else {
-        __xmlRaiseError(NULL, NULL, NULL, NULL, NULL, XML_FROM_WRITER, error,
-                    XML_ERR_FATAL, NULL, 0, NULL, NULL, NULL, val, 0, msg, val);
-    }
+    xmlParserCtxtPtr pctxt = NULL;
+
+    if (ctxt != NULL)
+        pctxt = ctxt->ctxt;
+
+    xmlRaiseError(NULL, NULL, NULL, pctxt,
+	          NULL, XML_FROM_WRITER, error, XML_ERR_FATAL,
+		  NULL, 0, NULL, NULL, NULL, val, 0, msg, val);
 }
 
 /**
- * xmlNewTextWriter:
- * @out:  an xmlOutputBufferPtr
- *
- * Create a new xmlNewTextWriter structure using an xmlOutputBufferPtr
- * NOTE: the @out parameter will be deallocated when the writer is closed
+ * Create a new xmlTextWriter structure using an xmlOutputBuffer
+ * NOTE: the `out` parameter will be deallocated when the writer is closed
  *       (if the call succeed.)
  *
- * Returns the new xmlTextWriterPtr or NULL in case of error
+ * @param out  an xmlOutputBuffer
+ * @returns the new xmlTextWriter or NULL in case of error
  */
-xmlTextWriterPtr
-xmlNewTextWriter(xmlOutputBufferPtr out)
+xmlTextWriter *
+xmlNewTextWriter(xmlOutputBuffer *out)
 {
     xmlTextWriterPtr ret;
 
@@ -179,11 +173,9 @@ xmlNewTextWriter(xmlOutputBufferPtr out)
                         "xmlNewTextWriter : out of memory!\n");
         return NULL;
     }
-    memset(ret, 0, (size_t) sizeof(xmlTextWriter));
+    memset(ret, 0, sizeof(xmlTextWriter));
 
-    ret->nodes = xmlListCreate((xmlListDeallocator)
-                               xmlFreeTextWriterStackEntry,
-                               (xmlListDataCompare)
+    ret->nodes = xmlListCreate(xmlFreeTextWriterStackEntry,
                                xmlCmpTextWriterStackEntry);
     if (ret->nodes == NULL) {
         xmlWriterErrMsg(NULL, XML_ERR_NO_MEMORY,
@@ -192,9 +184,7 @@ xmlNewTextWriter(xmlOutputBufferPtr out)
         return NULL;
     }
 
-    ret->nsstack = xmlListCreate((xmlListDeallocator)
-                                 xmlFreeTextWriterNsStackEntry,
-                                 (xmlListDataCompare)
+    ret->nsstack = xmlListCreate(xmlFreeTextWriterNsStackEntry,
                                  xmlCmpTextWriterNsStackEntry);
     if (ret->nsstack == NULL) {
         xmlWriterErrMsg(NULL, XML_ERR_NO_MEMORY,
@@ -225,15 +215,13 @@ xmlNewTextWriter(xmlOutputBufferPtr out)
 }
 
 /**
- * xmlNewTextWriterFilename:
- * @uri:  the URI of the resource for the output
- * @compression:  compress the output?
+ * Create a new xmlTextWriter structure with `uri` as output
  *
- * Create a new xmlNewTextWriter structure with @uri as output
- *
- * Returns the new xmlTextWriterPtr or NULL in case of error
+ * @param uri  the URI of the resource for the output
+ * @param compression  compress the output?
+ * @returns the new xmlTextWriter or NULL in case of error
  */
-xmlTextWriterPtr
+xmlTextWriter *
 xmlNewTextWriterFilename(const char *uri, int compression)
 {
     xmlTextWriterPtr ret;
@@ -241,8 +229,8 @@ xmlNewTextWriterFilename(const char *uri, int compression)
 
     out = xmlOutputBufferCreateFilename(uri, NULL, compression);
     if (out == NULL) {
-        xmlWriterErrMsg(NULL, XML_ERR_NO_MEMORY,
-                        "xmlNewTextWriterFilename : out of memory!\n");
+        xmlWriterErrMsg(NULL, XML_IO_EIO,
+                        "xmlNewTextWriterFilename : cannot open uri\n");
         return NULL;
     }
 
@@ -260,17 +248,15 @@ xmlNewTextWriterFilename(const char *uri, int compression)
 }
 
 /**
- * xmlNewTextWriterMemory:
- * @buf:  xmlBufferPtr
- * @compression:  compress the output?
- *
- * Create a new xmlNewTextWriter structure with @buf as output
+ * Create a new xmlTextWriter structure with `buf` as output
  * TODO: handle compression
  *
- * Returns the new xmlTextWriterPtr or NULL in case of error
+ * @param buf  xmlBuffer
+ * @param compression  compress the output?
+ * @returns the new xmlTextWriter or NULL in case of error
  */
-xmlTextWriterPtr
-xmlNewTextWriterMemory(xmlBufferPtr buf, int compression ATTRIBUTE_UNUSED)
+xmlTextWriter *
+xmlNewTextWriterMemory(xmlBuffer *buf, int compression ATTRIBUTE_UNUSED)
 {
     xmlTextWriterPtr ret;
     xmlOutputBufferPtr out;
@@ -296,19 +282,17 @@ xmlNewTextWriterMemory(xmlBufferPtr buf, int compression ATTRIBUTE_UNUSED)
 }
 
 /**
- * xmlNewTextWriterPushParser:
- * @ctxt: xmlParserCtxtPtr to hold the new XML document tree
- * @compression:  compress the output?
- *
- * Create a new xmlNewTextWriter structure with @ctxt as output
- * NOTE: the @ctxt context will be freed with the resulting writer
+ * Create a new xmlTextWriter structure with `ctxt` as output
+ * NOTE: the `ctxt` context will be freed with the resulting writer
  *       (if the call succeeds).
  * TODO: handle compression
  *
- * Returns the new xmlTextWriterPtr or NULL in case of error
+ * @param ctxt  xmlParserCtxt to hold the new XML document tree
+ * @param compression  compress the output?
+ * @returns the new xmlTextWriter or NULL in case of error
  */
-xmlTextWriterPtr
-xmlNewTextWriterPushParser(xmlParserCtxtPtr ctxt,
+xmlTextWriter *
+xmlNewTextWriterPushParser(xmlParserCtxt *ctxt,
                            int compression ATTRIBUTE_UNUSED)
 {
     xmlTextWriterPtr ret;
@@ -320,9 +304,7 @@ xmlNewTextWriterPushParser(xmlParserCtxtPtr ctxt,
         return NULL;
     }
 
-    out = xmlOutputBufferCreateIO((xmlOutputWriteCallback)
-                                  xmlTextWriterWriteDocCallback,
-                                  (xmlOutputCloseCallback)
+    out = xmlOutputBufferCreateIO(xmlTextWriterWriteDocCallback,
                                   xmlTextWriterCloseDocCallback,
                                   (void *) ctxt, NULL);
     if (out == NULL) {
@@ -345,16 +327,14 @@ xmlNewTextWriterPushParser(xmlParserCtxtPtr ctxt,
 }
 
 /**
- * xmlNewTextWriterDoc:
- * @doc: address of a xmlDocPtr to hold the new XML document tree
- * @compression:  compress the output?
+ * Create a new xmlTextWriter structure with `doc` as output
  *
- * Create a new xmlNewTextWriter structure with @*doc as output
- *
- * Returns the new xmlTextWriterPtr or NULL in case of error
+ * @param doc  address of a xmlDoc to hold the new XML document tree
+ * @param compression  compress the output?
+ * @returns the new xmlTextWriter or NULL in case of error
  */
-xmlTextWriterPtr
-xmlNewTextWriterDoc(xmlDocPtr * doc, int compression)
+xmlTextWriter *
+xmlNewTextWriterDoc(xmlDoc ** doc, int compression)
 {
     xmlTextWriterPtr ret;
     xmlSAXHandler saxHandler;
@@ -363,13 +343,11 @@ xmlNewTextWriterDoc(xmlDocPtr * doc, int compression)
     memset(&saxHandler, '\0', sizeof(saxHandler));
     xmlSAX2InitDefaultSAXHandler(&saxHandler, 1);
     saxHandler.startDocument = xmlTextWriterStartDocumentCallback;
-    saxHandler.startElement = xmlSAX2StartElement;
-    saxHandler.endElement = xmlSAX2EndElement;
 
     ctxt = xmlCreatePushParserCtxt(&saxHandler, NULL, NULL, 0, NULL);
     if (ctxt == NULL) {
         xmlWriterErrMsg(NULL, XML_ERR_INTERNAL_ERROR,
-                        "xmlNewTextWriterDoc : error at xmlCreatePushParserCtxt!\n");
+                "xmlNewTextWriterDoc : error at xmlCreatePushParserCtxt!\n");
         return NULL;
     }
     /*
@@ -388,8 +366,10 @@ xmlNewTextWriterDoc(xmlDocPtr * doc, int compression)
 
     ret = xmlNewTextWriterPushParser(ctxt, compression);
     if (ret == NULL) {
+        xmlFreeDoc(ctxt->myDoc);
+        xmlFreeParserCtxt(ctxt);
         xmlWriterErrMsg(NULL, XML_ERR_INTERNAL_ERROR,
-                        "xmlNewTextWriterDoc : error at xmlNewTextWriterPushParser!\n");
+                "xmlNewTextWriterDoc : error at xmlNewTextWriterPushParser!\n");
         return NULL;
     }
 
@@ -397,25 +377,23 @@ xmlNewTextWriterDoc(xmlDocPtr * doc, int compression)
 
     if (doc != NULL) {
         *doc = ctxt->myDoc;
-        ret->no_doc_free = 1;
+	ret->no_doc_free = 1;
     }
 
     return ret;
 }
 
 /**
- * xmlNewTextWriterTree:
- * @doc: xmlDocPtr
- * @node: xmlNodePtr or NULL for doc->children
- * @compression:  compress the output?
+ * Create a new xmlTextWriter structure with `doc` as output
+ * starting at `node`
  *
- * Create a new xmlNewTextWriter structure with @doc as output
- * starting at @node
- *
- * Returns the new xmlTextWriterPtr or NULL in case of error
+ * @param doc  xmlDoc
+ * @param node  xmlNode or NULL for doc->children
+ * @param compression  compress the output?
+ * @returns the new xmlTextWriter or NULL in case of error
  */
-xmlTextWriterPtr
-xmlNewTextWriterTree(xmlDocPtr doc, xmlNodePtr node, int compression)
+xmlTextWriter *
+xmlNewTextWriterTree(xmlDoc *doc, xmlNode *node, int compression)
 {
     xmlTextWriterPtr ret;
     xmlSAXHandler saxHandler;
@@ -430,8 +408,6 @@ xmlNewTextWriterTree(xmlDocPtr doc, xmlNodePtr node, int compression)
     memset(&saxHandler, '\0', sizeof(saxHandler));
     xmlSAX2InitDefaultSAXHandler(&saxHandler, 1);
     saxHandler.startDocument = xmlTextWriterStartDocumentCallback;
-    saxHandler.startElement = xmlSAX2StartElement;
-    saxHandler.endElement = xmlSAX2EndElement;
 
     ctxt = xmlCreatePushParserCtxt(&saxHandler, NULL, NULL, 0, NULL);
     if (ctxt == NULL) {
@@ -463,13 +439,12 @@ xmlNewTextWriterTree(xmlDocPtr doc, xmlNodePtr node, int compression)
 }
 
 /**
- * xmlFreeTextWriter:
- * @writer:  the xmlTextWriterPtr
- *
  * Deallocate all the resources associated to the writer
+ *
+ * @param writer  the xmlTextWriter
  */
 void
-xmlFreeTextWriter(xmlTextWriterPtr writer)
+xmlFreeTextWriter(xmlTextWriter *writer)
 {
     if (writer == NULL)
         return;
@@ -485,9 +460,9 @@ xmlFreeTextWriter(xmlTextWriterPtr writer)
 
     if (writer->ctxt != NULL) {
         if ((writer->ctxt->myDoc != NULL) && (writer->no_doc_free == 0)) {
-            xmlFreeDoc(writer->ctxt->myDoc);
-            writer->ctxt->myDoc = NULL;
-        }
+	    xmlFreeDoc(writer->ctxt->myDoc);
+	    writer->ctxt->myDoc = NULL;
+	}
         xmlFreeParserCtxt(writer->ctxt);
     }
 
@@ -500,18 +475,16 @@ xmlFreeTextWriter(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterStartDocument:
- * @writer:  the xmlTextWriterPtr
- * @version:  the xml version ("1.0") or NULL for default ("1.0")
- * @encoding:  the encoding or NULL for default
- * @standalone: "yes" or "no" or NULL for default
- *
  * Start a new xml document
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param version  the xml version ("1.0") or NULL for default ("1.0")
+ * @param encoding  the encoding or NULL for default
+ * @param standalone  "yes" or "no" or NULL for default
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartDocument(xmlTextWriterPtr writer, const char *version,
+xmlTextWriterStartDocument(xmlTextWriter *writer, const char *version,
                            const char *encoding, const char *standalone)
 {
     int count;
@@ -536,16 +509,18 @@ xmlTextWriterStartDocument(xmlTextWriterPtr writer, const char *version,
     if (encoding != NULL) {
         encoder = xmlFindCharEncodingHandler(encoding);
         if (encoder == NULL) {
-            xmlWriterErrMsg(writer, XML_ERR_NO_MEMORY,
-                            "xmlTextWriterStartDocument : out of memory!\n");
+            xmlWriterErrMsg(writer, XML_ERR_UNSUPPORTED_ENCODING,
+                            "xmlTextWriterStartDocument : unsupported encoding\n");
             return -1;
         }
     }
 
     writer->out->encoder = encoder;
     if (encoder != NULL) {
-        writer->out->conv = xmlBufferCreateSize(4000);
-        xmlCharEncOutFunc(encoder, writer->out->conv, NULL);
+	if (writer->out->conv == NULL) {
+	    writer->out->conv = xmlBufCreate(4000);
+	}
+        xmlCharEncOutput(writer->out, 1);
         if ((writer->doc != NULL) && (writer->doc->encoding == NULL))
             writer->doc->encoding = xmlStrdup((xmlChar *)writer->out->encoder->name);
     } else
@@ -620,15 +595,14 @@ xmlTextWriterStartDocument(xmlTextWriterPtr writer, const char *version,
 }
 
 /**
- * xmlTextWriterEndDocument:
- * @writer:  the xmlTextWriterPtr
+ * End an xml document. All open elements are closed, and
+ * the content is flushed to the output.
  *
- * End an xml document. All open elements are closed
- *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written or -1 in case of error
  */
 int
-xmlTextWriterEndDocument(xmlTextWriterPtr writer)
+xmlTextWriterEndDocument(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -699,19 +673,24 @@ xmlTextWriterEndDocument(xmlTextWriterPtr writer)
             return -1;
         sum += count;
     }
+
+    count = xmlTextWriterFlush(writer);
+    if (count < 0)
+        return -1;
+    sum += count;
+
+
     return sum;
 }
 
 /**
- * xmlTextWriterStartComment:
- * @writer:  the xmlTextWriterPtr
- *
  * Start an xml comment.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartComment(xmlTextWriterPtr writer)
+xmlTextWriterStartComment(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -734,6 +713,11 @@ xmlTextWriterStartComment(xmlTextWriterPtr writer)
                 case XML_TEXTWRITER_NONE:
                     break;
                 case XML_TEXTWRITER_NAME:
+                    /* Output namespace declarations */
+                    count = xmlTextWriterOutputNSDecl(writer);
+                    if (count < 0)
+                        return -1;
+                    sum += count;
                     count = xmlOutputBufferWriteString(writer->out, ">");
                     if (count < 0)
                         return -1;
@@ -782,15 +766,13 @@ xmlTextWriterStartComment(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterEndComment:
- * @writer:  the xmlTextWriterPtr
+ * End the current xml comment.
  *
- * End the current xml coment.
- *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterEndComment(xmlTextWriterPtr writer)
+xmlTextWriterEndComment(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -838,17 +820,15 @@ xmlTextWriterEndComment(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterWriteFormatComment:
- * @writer:  the xmlTextWriterPtr
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write an xml comment.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatComment(xmlTextWriterPtr writer,
+int
+xmlTextWriterWriteFormatComment(xmlTextWriter *writer,
                                 const char *format, ...)
 {
     int rc;
@@ -863,17 +843,15 @@ xmlTextWriterWriteFormatComment(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteVFormatComment:
- * @writer:  the xmlTextWriterPtr
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write an xml comment.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatComment(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatComment(xmlTextWriter *writer,
                                  const char *format, va_list argptr)
 {
     int rc;
@@ -886,8 +864,8 @@ xmlTextWriterWriteVFormatComment(xmlTextWriterPtr writer,
     }
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteComment(writer, buf);
 
@@ -896,16 +874,14 @@ xmlTextWriterWriteVFormatComment(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteComment:
- * @writer:  the xmlTextWriterPtr
- * @content:  comment string
- *
  * Write an xml comment.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param content  comment string
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteComment(xmlTextWriterPtr writer, const xmlChar * content)
+xmlTextWriterWriteComment(xmlTextWriter *writer, const xmlChar * content)
 {
     int count;
     int sum;
@@ -928,16 +904,14 @@ xmlTextWriterWriteComment(xmlTextWriterPtr writer, const xmlChar * content)
 }
 
 /**
- * xmlTextWriterStartElement:
- * @writer:  the xmlTextWriterPtr
- * @name:  element name
- *
  * Start an xml element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  element name
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartElement(xmlTextWriterPtr writer, const xmlChar * name)
+xmlTextWriterStartElement(xmlTextWriter *writer, const xmlChar * name)
 {
     int count;
     int sum;
@@ -958,13 +932,18 @@ xmlTextWriterStartElement(xmlTextWriterPtr writer, const xmlChar * name)
                     return -1;
                 case XML_TEXTWRITER_NONE:
                     break;
-                                case XML_TEXTWRITER_ATTRIBUTE:
-                                        count = xmlTextWriterEndAttribute(writer);
-                                        if (count < 0)
-                                                return -1;
-                                        sum += count;
-                                        /* fallthrough */
+				case XML_TEXTWRITER_ATTRIBUTE:
+					count = xmlTextWriterEndAttribute(writer);
+					if (count < 0)
+						return -1;
+					sum += count;
+					/* fallthrough */
                 case XML_TEXTWRITER_NAME:
+                    /* Output namespace declarations */
+                    count = xmlTextWriterOutputNSDecl(writer);
+                    if (count < 0)
+                        return -1;
+                    sum += count;
                     count = xmlOutputBufferWriteString(writer->out, ">");
                     if (count < 0)
                         return -1;
@@ -1018,18 +997,16 @@ xmlTextWriterStartElement(xmlTextWriterPtr writer, const xmlChar * name)
 }
 
 /**
- * xmlTextWriterStartElementNS:
- * @writer:  the xmlTextWriterPtr
- * @prefix:  namespace prefix or NULL
- * @name:  element local name
- * @namespaceURI:  namespace URI or NULL
- *
  * Start an xml element with namespace support.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param prefix  namespace prefix or NULL
+ * @param name  element local name
+ * @param namespaceURI  namespace URI or NULL
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartElementNS(xmlTextWriterPtr writer,
+xmlTextWriterStartElementNS(xmlTextWriter *writer,
                             const xmlChar * prefix, const xmlChar * name,
                             const xmlChar * namespaceURI)
 {
@@ -1037,7 +1014,7 @@ xmlTextWriterStartElementNS(xmlTextWriterPtr writer,
     int sum;
     xmlChar *buf;
 
-    if ((writer == NULL) || (name == NULL) || (*name == '\0'))
+    if ((writer == NULL) || (writer->nsstack == NULL) || (name == NULL) || (*name == '\0'))
         return -1;
 
     buf = NULL;
@@ -1055,32 +1032,45 @@ xmlTextWriterStartElementNS(xmlTextWriterPtr writer,
     sum += count;
 
     if (namespaceURI != 0) {
+        xmlTextWriterNsStackEntry *p = (xmlTextWriterNsStackEntry *)
+        xmlMalloc(sizeof(xmlTextWriterNsStackEntry));
+        if (p == 0) {
+            xmlWriterErrMsg(writer, XML_ERR_NO_MEMORY,
+                            "xmlTextWriterStartElementNS : out of memory!\n");
+            return -1;
+        }
+
         buf = xmlStrdup(BAD_CAST "xmlns");
         if (prefix != 0) {
             buf = xmlStrcat(buf, BAD_CAST ":");
             buf = xmlStrcat(buf, prefix);
         }
 
-        count = xmlTextWriterWriteAttribute(writer, buf, namespaceURI);
-        xmlFree(buf);
-        if (count < 0)
+        p->prefix = buf;
+        p->uri = xmlStrdup(namespaceURI);
+        if (p->uri == 0) {
+            xmlWriterErrMsg(writer, XML_ERR_NO_MEMORY,
+                            "xmlTextWriterStartElementNS : out of memory!\n");
+            xmlFree(p->prefix);
+            xmlFree(p);
             return -1;
-        sum += count;
+        }
+        p->elem = xmlListFront(writer->nodes);
+
+        xmlListPushFront(writer->nsstack, p);
     }
 
     return sum;
 }
 
 /**
- * xmlTextWriterEndElement:
- * @writer:  the xmlTextWriterPtr
- *
  * End the current xml element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterEndElement(xmlTextWriterPtr writer)
+xmlTextWriterEndElement(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -1091,22 +1081,37 @@ xmlTextWriterEndElement(xmlTextWriterPtr writer)
         return -1;
 
     lk = xmlListFront(writer->nodes);
-    if (lk == 0)
+    if (lk == 0) {
+        xmlListDelete(writer->nsstack);
+        writer->nsstack = NULL;
         return -1;
+    }
 
     p = (xmlTextWriterStackEntry *) xmlLinkGetData(lk);
-    if (p == 0)
+    if (p == 0) {
+        xmlListDelete(writer->nsstack);
+        writer->nsstack = NULL;
         return -1;
+    }
 
     sum = 0;
     switch (p->state) {
         case XML_TEXTWRITER_ATTRIBUTE:
             count = xmlTextWriterEndAttribute(writer);
-            if (count < 0)
+            if (count < 0) {
+                xmlListDelete(writer->nsstack);
+                writer->nsstack = NULL;
                 return -1;
+            }
             sum += count;
             /* fallthrough */
         case XML_TEXTWRITER_NAME:
+            /* Output namespace declarations */
+            count = xmlTextWriterOutputNSDecl(writer);
+            if (count < 0)
+                return -1;
+            sum += count;
+
             if (writer->indent) /* next element needs indent */
                 writer->doindent = 1;
             count = xmlOutputBufferWriteString(writer->out, "/>");
@@ -1149,15 +1154,13 @@ xmlTextWriterEndElement(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterFullEndElement:
- * @writer:  the xmlTextWriterPtr
- *
  * End the current xml element. Writes an end tag even if the element is empty
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterFullEndElement(xmlTextWriterPtr writer)
+xmlTextWriterFullEndElement(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -1184,12 +1187,26 @@ xmlTextWriterFullEndElement(xmlTextWriterPtr writer)
             sum += count;
             /* fallthrough */
         case XML_TEXTWRITER_NAME:
+            /* Output namespace declarations */
+            count = xmlTextWriterOutputNSDecl(writer);
+            if (count < 0)
+                return -1;
+            sum += count;
+
             count = xmlOutputBufferWriteString(writer->out, ">");
             if (count < 0)
                 return -1;
             sum += count;
+            if (writer->indent)
+                writer->doindent = 0;
             /* fallthrough */
         case XML_TEXTWRITER_TEXT:
+            if ((writer->indent) && (writer->doindent)) {
+                count = xmlTextWriterWriteIndent(writer);
+                sum += count;
+                writer->doindent = 1;
+            } else
+                writer->doindent = 1;
             count = xmlOutputBufferWriteString(writer->out, "</");
             if (count < 0)
                 return -1;
@@ -1208,22 +1225,25 @@ xmlTextWriterFullEndElement(xmlTextWriterPtr writer)
             return -1;
     }
 
+    if (writer->indent) {
+        count = xmlOutputBufferWriteString(writer->out, "\n");
+        sum += count;
+    }
+
     xmlListPopFront(writer->nodes);
     return sum;
 }
 
 /**
- * xmlTextWriterWriteFormatRaw:
- * @writer:  the xmlTextWriterPtr
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted raw xml text.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatRaw(xmlTextWriterPtr writer, const char *format,
+int
+xmlTextWriterWriteFormatRaw(xmlTextWriter *writer, const char *format,
                             ...)
 {
     int rc;
@@ -1238,17 +1258,15 @@ xmlTextWriterWriteFormatRaw(xmlTextWriterPtr writer, const char *format,
 }
 
 /**
- * xmlTextWriterWriteVFormatRaw:
- * @writer:  the xmlTextWriterPtr
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted raw xml text.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatRaw(xmlTextWriterPtr writer, const char *format,
+xmlTextWriterWriteVFormatRaw(xmlTextWriter *writer, const char *format,
                              va_list argptr)
 {
     int rc;
@@ -1258,8 +1276,8 @@ xmlTextWriterWriteVFormatRaw(xmlTextWriterPtr writer, const char *format,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteRaw(writer, buf);
 
@@ -1268,18 +1286,16 @@ xmlTextWriterWriteVFormatRaw(xmlTextWriterPtr writer, const char *format,
 }
 
 /**
- * xmlTextWriterWriteRawLen:
- * @writer:  the xmlTextWriterPtr
- * @content:  text string
- * @len:  length of the text string
- *
  * Write an xml text.
  * TODO: what about entities and special chars??
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param content  text string
+ * @param len  length of the text string
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteRawLen(xmlTextWriterPtr writer, const xmlChar * content,
+xmlTextWriterWriteRawLen(xmlTextWriter *writer, const xmlChar * content,
                          int len)
 {
     int count;
@@ -1324,32 +1340,28 @@ xmlTextWriterWriteRawLen(xmlTextWriterPtr writer, const xmlChar * content,
 }
 
 /**
- * xmlTextWriterWriteRaw:
- * @writer:  the xmlTextWriterPtr
- * @content:  text string
- *
  * Write a raw xml text.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param content  text string
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteRaw(xmlTextWriterPtr writer, const xmlChar * content)
+xmlTextWriterWriteRaw(xmlTextWriter *writer, const xmlChar * content)
 {
     return xmlTextWriterWriteRawLen(writer, content, xmlStrlen(content));
 }
 
 /**
- * xmlTextWriterWriteFormatString:
- * @writer:  the xmlTextWriterPtr
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted xml text.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatString(xmlTextWriterPtr writer, const char *format,
+int
+xmlTextWriterWriteFormatString(xmlTextWriter *writer, const char *format,
                                ...)
 {
     int rc;
@@ -1367,17 +1379,15 @@ xmlTextWriterWriteFormatString(xmlTextWriterPtr writer, const char *format,
 }
 
 /**
- * xmlTextWriterWriteVFormatString:
- * @writer:  the xmlTextWriterPtr
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted xml text.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatString(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatString(xmlTextWriter *writer,
                                 const char *format, va_list argptr)
 {
     int rc;
@@ -1387,8 +1397,8 @@ xmlTextWriterWriteVFormatString(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteString(writer, buf);
 
@@ -1397,16 +1407,14 @@ xmlTextWriterWriteVFormatString(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteString:
- * @writer:  the xmlTextWriterPtr
- * @content:  text string
- *
  * Write an xml text.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param content  text string
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteString(xmlTextWriterPtr writer, const xmlChar * content)
+xmlTextWriterWriteString(xmlTextWriter *writer, const xmlChar * content)
 {
     int count;
     int sum;
@@ -1426,57 +1434,55 @@ xmlTextWriterWriteString(xmlTextWriterPtr writer, const xmlChar * content)
             switch (p->state) {
                 case XML_TEXTWRITER_NAME:
                 case XML_TEXTWRITER_TEXT:
-#if 0
-                    buf = NULL;
-                    xmlOutputBufferWriteEscape(writer->out, content, NULL);
-#endif
+                    /*
+                     * TODO: Use xmlSerializeText
+                     */
                     buf = xmlEncodeSpecialChars(NULL, content);
                     break;
                 case XML_TEXTWRITER_ATTRIBUTE:
                     buf = NULL;
-                    xmlAttrSerializeTxtContent(writer->out->buffer, writer->doc,
-                                               NULL, content);
+                    xmlBufAttrSerializeTxtContent(writer->out, writer->doc,
+                                                  content);
                     break;
-                default:
-                    break;
+		default:
+		    break;
             }
         }
     }
 
     if (buf != NULL) {
         count = xmlTextWriterWriteRaw(writer, buf);
-        if (count < 0)
-            return -1;
-        sum += count;
 
         if (buf != content)     /* buf was allocated by us, so free it */
             xmlFree(buf);
+
+        if (count < 0)
+            return -1;
+        sum += count;
     }
 
     return sum;
 }
 
 /**
- * xmlOutputBufferWriteBase64:
- * @out: the xmlOutputBufferPtr
- * @data:   binary data
- * @len:  the number of bytes to encode
- *
  * Write base64 encoded data to an xmlOutputBuffer.
  * Adapted from John Walker's base64.c (http://www.fourmilab.ch/).
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param out  the xmlOutputBuffer
+ * @param data  binary data
+ * @param len  the number of bytes to encode
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 static int
 xmlOutputBufferWriteBase64(xmlOutputBufferPtr out, int len,
                            const unsigned char *data)
 {
-    static unsigned char dtable[64] =
+    static const unsigned char dtable[64] =
             {'A','B','C','D','E','F','G','H','I','J','K','L','M',
-             'N','O','P','Q','R','S','T','U','V','W','X','Y','Z',
-             'a','b','c','d','e','f','g','h','i','j','k','l','m',
-             'n','o','p','q','r','s','t','u','v','w','x','y','z',
-             '0','1','2','3','4','5','6','7','8','9','+','/'};
+	     'N','O','P','Q','R','S','T','U','V','W','X','Y','Z',
+	     'a','b','c','d','e','f','g','h','i','j','k','l','m',
+	     'n','o','p','q','r','s','t','u','v','w','x','y','z',
+	     '0','1','2','3','4','5','6','7','8','9','+','/'};
 
     int i;
     int linelen;
@@ -1539,18 +1545,21 @@ xmlOutputBufferWriteBase64(xmlOutputBufferPtr out, int len,
 }
 
 /**
- * xmlTextWriterWriteBase64:
- * @writer: the xmlTextWriterPtr
- * @data:   binary data
- * @start:  the position within the data of the first byte to encode
- * @len:  the number of bytes to encode
- *
  * Write an base64 encoded xml text.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param data  binary data
+ * @param start  the position within the data of the first byte to encode
+ * @param len  the number of bytes to encode
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ *
+ * NOTE: No safety check is done on the length of data. This check is 
+ *       something that should happen outside of this call, the caller 
+ *       should know better the actual data and if it's reaching the end 
+ *       of the buffer or not.
  */
 int
-xmlTextWriterWriteBase64(xmlTextWriterPtr writer, const char *data,
+xmlTextWriterWriteBase64(xmlTextWriter *writer, const char *data,
                          int start, int len)
 {
     int count;
@@ -1587,15 +1596,12 @@ xmlTextWriterWriteBase64(xmlTextWriterPtr writer, const char *data,
 }
 
 /**
- * xmlOutputBufferWriteBinHex:
- * @out: the xmlOutputBufferPtr
- * @data:   binary data
- * @len:  the number of bytes to encode
- *
  * Write hqx encoded data to an xmlOutputBuffer.
- * ::todo
  *
- * Returns the bytes written (may be 0 because of buffering) 
+ * @param out  the xmlOutputBuffer
+ * @param data  binary data
+ * @param len  the number of bytes to encode
+ * @returns the bytes written (may be 0 because of buffering)
  * or -1 in case of error
  */
 static int
@@ -1604,8 +1610,8 @@ xmlOutputBufferWriteBinHex(xmlOutputBufferPtr out,
 {
     int count;
     int sum;
-    static char hex[16] = 
-        {'0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
+    static const char hex[16] =
+	{'0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
     int i;
 
     if ((out == NULL) || (data == NULL) || (len < 0)) {
@@ -1632,18 +1638,16 @@ xmlOutputBufferWriteBinHex(xmlOutputBufferPtr out,
 }
 
 /**
- * xmlTextWriterWriteBinHex:
- * @writer: the xmlTextWriterPtr
- * @data:   binary data
- * @start:  the position within the data of the first byte to encode
- * @len:  the number of bytes to encode
- *
  * Write a BinHex encoded xml text.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param data  binary data
+ * @param start  the position within the data of the first byte to encode
+ * @param len  the number of bytes to encode
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteBinHex(xmlTextWriterPtr writer, const char *data,
+xmlTextWriterWriteBinHex(xmlTextWriter *writer, const char *data,
                          int start, int len)
 {
     int count;
@@ -1680,16 +1684,14 @@ xmlTextWriterWriteBinHex(xmlTextWriterPtr writer, const char *data,
 }
 
 /**
- * xmlTextWriterStartAttribute:
- * @writer:  the xmlTextWriterPtr
- * @name:  element name
- *
  * Start an xml attribute.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  element name
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartAttribute(xmlTextWriterPtr writer, const xmlChar * name)
+xmlTextWriterStartAttribute(xmlTextWriter *writer, const xmlChar * name)
 {
     int count;
     int sum;
@@ -1744,18 +1746,16 @@ xmlTextWriterStartAttribute(xmlTextWriterPtr writer, const xmlChar * name)
 }
 
 /**
- * xmlTextWriterStartAttributeNS:
- * @writer:  the xmlTextWriterPtr
- * @prefix:  namespace prefix or NULL
- * @name:  element local name
- * @namespaceURI:  namespace URI or NULL
- *
  * Start an xml attribute with namespace support.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param prefix  namespace prefix or NULL
+ * @param name  element local name
+ * @param namespaceURI  namespace URI or NULL
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartAttributeNS(xmlTextWriterPtr writer,
+xmlTextWriterStartAttributeNS(xmlTextWriter *writer,
                               const xmlChar * prefix, const xmlChar * name,
                               const xmlChar * namespaceURI)
 {
@@ -1764,8 +1764,68 @@ xmlTextWriterStartAttributeNS(xmlTextWriterPtr writer,
     xmlChar *buf;
     xmlTextWriterNsStackEntry *p;
 
-    if ((writer == NULL) || (name == NULL) || (*name == '\0'))
+    if ((writer == NULL) || (writer->nsstack == NULL) || (name == NULL) || (*name == '\0'))
         return -1;
+
+    /* Handle namespace first in case of error */
+    if (namespaceURI != 0) {
+        xmlTextWriterNsStackEntry nsentry, *curns;
+
+        buf = xmlStrdup(BAD_CAST "xmlns");
+        if (prefix != 0) {
+            buf = xmlStrcat(buf, BAD_CAST ":");
+            buf = xmlStrcat(buf, prefix);
+        }
+
+        nsentry.prefix = buf;
+        nsentry.uri = (xmlChar *)namespaceURI;
+        nsentry.elem = xmlListFront(writer->nodes);
+
+        curns = (xmlTextWriterNsStackEntry *)xmlListSearch(writer->nsstack,
+                                                           (void *)&nsentry);
+        if ((curns != NULL)) {
+            xmlFree(buf);
+            if (xmlStrcmp(curns->uri, namespaceURI) == 0) {
+                /* Namespace already defined on element skip */
+                buf = NULL;
+            } else {
+                /* Prefix mismatch so error out */
+                return -1;
+            }
+        }
+
+        /* Do not add namespace decl to list - it is already there */
+        if (buf != NULL) {
+            p = (xmlTextWriterNsStackEntry *)
+                xmlMalloc(sizeof(xmlTextWriterNsStackEntry));
+            if (p == 0) {
+                xmlWriterErrMsg(writer, XML_ERR_NO_MEMORY,
+								        "xmlTextWriterStartAttributeNS : out of memory!\n");
+                xmlFree(buf);
+                return -1;
+            }
+
+            p->prefix = buf;
+            p->uri = xmlStrdup(namespaceURI);
+            if (p->uri == 0) {
+                xmlWriterErrMsg(writer, XML_ERR_NO_MEMORY,
+                        "xmlTextWriterStartAttributeNS : out of memory!\n");
+                xmlFree(p->prefix);
+                xmlFree(p);
+                return -1;
+            }
+            p->elem = xmlListFront(writer->nodes);
+
+            if (xmlListPushFront(writer->nsstack, p) == 0) {
+                xmlWriterErrMsg(writer, XML_ERR_NO_MEMORY,
+                        "xmlTextWriterStartAttributeNS : out of memory!\n");
+                xmlFree(p->uri);
+                xmlFree(p->prefix);
+                xmlFree(p);
+                return -1;
+            }
+        }
+    }
 
     buf = NULL;
     if (prefix != 0) {
@@ -1781,68 +1841,33 @@ xmlTextWriterStartAttributeNS(xmlTextWriterPtr writer,
         return -1;
     sum += count;
 
-    if (namespaceURI != 0) {
-        buf = xmlStrdup(BAD_CAST "xmlns");
-        if (prefix != 0) {
-            buf = xmlStrcat(buf, BAD_CAST ":");
-            buf = xmlStrcat(buf, prefix);
-        }
-
-        p = (xmlTextWriterNsStackEntry *)
-            xmlMalloc(sizeof(xmlTextWriterNsStackEntry));
-        if (p == 0) {
-            xmlWriterErrMsg(writer, XML_ERR_NO_MEMORY,
-                            "xmlTextWriterStartAttributeNS : out of memory!\n");
-            return -1;
-        }
-
-        p->prefix = buf;
-        p->uri = xmlStrdup(namespaceURI);
-        if (p->uri == 0) {
-            xmlWriterErrMsg(writer, XML_ERR_NO_MEMORY,
-                            "xmlTextWriterStartAttributeNS : out of memory!\n");
-            xmlFree(p);
-            return -1;
-        }
-        p->elem = xmlListFront(writer->nodes);
-
-        xmlListPushFront(writer->nsstack, p);
-    }
-
     return sum;
 }
 
 /**
- * xmlTextWriterEndAttribute:
- * @writer:  the xmlTextWriterPtr
- *
  * End the current xml element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterEndAttribute(xmlTextWriterPtr writer)
+xmlTextWriterEndAttribute(xmlTextWriter *writer)
 {
     int count;
     int sum;
     xmlLinkPtr lk;
     xmlTextWriterStackEntry *p;
-    xmlTextWriterNsStackEntry *np;
 
     if (writer == NULL)
         return -1;
 
     lk = xmlListFront(writer->nodes);
     if (lk == 0) {
-        xmlListDelete(writer->nsstack);
-        writer->nsstack = NULL;
         return -1;
     }
 
     p = (xmlTextWriterStackEntry *) xmlLinkGetData(lk);
     if (p == 0) {
-        xmlListDelete(writer->nsstack);
-        writer->nsstack = NULL;
         return -1;
     }
 
@@ -1853,45 +1878,11 @@ xmlTextWriterEndAttribute(xmlTextWriterPtr writer)
 
             count = xmlOutputBufferWrite(writer->out, 1, &writer->qchar);
             if (count < 0) {
-                xmlListDelete(writer->nsstack);
-                writer->nsstack = NULL;
                 return -1;
             }
             sum += count;
-
-            while (!xmlListEmpty(writer->nsstack)) {
-                xmlChar *namespaceURI = NULL;
-                xmlChar *prefix = NULL;
-
-                lk = xmlListFront(writer->nsstack);
-                np = (xmlTextWriterNsStackEntry *) xmlLinkGetData(lk);
-
-                if (np != 0) {
-                    namespaceURI = xmlStrdup(np->uri);
-                    prefix = xmlStrdup(np->prefix);
-                }
-
-                xmlListPopFront(writer->nsstack);
-
-                if (np != 0) {
-                    count =
-                        xmlTextWriterWriteAttribute(writer, prefix,
-                                                    namespaceURI);
-                    xmlFree(namespaceURI);
-                    xmlFree(prefix);
-
-                    if (count < 0) {
-                        xmlListDelete(writer->nsstack);
-                        writer->nsstack = NULL;
-                        return -1;
-                    }
-                    sum += count;
-                }
-            }
             break;
-
         default:
-            xmlListClear(writer->nsstack);
             return -1;
     }
 
@@ -1899,18 +1890,16 @@ xmlTextWriterEndAttribute(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterWriteFormatAttribute:
- * @writer:  the xmlTextWriterPtr
- * @name:  attribute name
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted xml attribute.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  attribute name
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatAttribute(xmlTextWriterPtr writer,
+int
+xmlTextWriterWriteFormatAttribute(xmlTextWriter *writer,
                                   const xmlChar * name, const char *format,
                                   ...)
 {
@@ -1926,18 +1915,16 @@ xmlTextWriterWriteFormatAttribute(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteVFormatAttribute:
- * @writer:  the xmlTextWriterPtr
- * @name:  attribute name
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted xml attribute.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  attribute name
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatAttribute(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatAttribute(xmlTextWriter *writer,
                                    const xmlChar * name,
                                    const char *format, va_list argptr)
 {
@@ -1948,8 +1935,8 @@ xmlTextWriterWriteVFormatAttribute(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteAttribute(writer, name, buf);
 
@@ -1958,17 +1945,15 @@ xmlTextWriterWriteVFormatAttribute(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteAttribute:
- * @writer:  the xmlTextWriterPtr
- * @name:  attribute name
- * @content:  attribute content
- *
  * Write an xml attribute.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  attribute name
+ * @param content  attribute content
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteAttribute(xmlTextWriterPtr writer, const xmlChar * name,
+xmlTextWriterWriteAttribute(xmlTextWriter *writer, const xmlChar * name,
                             const xmlChar * content)
 {
     int count;
@@ -1992,20 +1977,18 @@ xmlTextWriterWriteAttribute(xmlTextWriterPtr writer, const xmlChar * name,
 }
 
 /**
- * xmlTextWriterWriteFormatAttributeNS:
- * @writer:  the xmlTextWriterPtr
- * @prefix:  namespace prefix
- * @name:  attribute local name
- * @namespaceURI:  namespace URI
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted xml attribute.with namespace support
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param prefix  namespace prefix
+ * @param name  attribute local name
+ * @param namespaceURI  namespace URI
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatAttributeNS(xmlTextWriterPtr writer,
+int
+xmlTextWriterWriteFormatAttributeNS(xmlTextWriter *writer,
                                     const xmlChar * prefix,
                                     const xmlChar * name,
                                     const xmlChar * namespaceURI,
@@ -2024,20 +2007,18 @@ xmlTextWriterWriteFormatAttributeNS(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteVFormatAttributeNS:
- * @writer:  the xmlTextWriterPtr
- * @prefix:  namespace prefix
- * @name:  attribute local name
- * @namespaceURI:  namespace URI
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted xml attribute.with namespace support
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param prefix  namespace prefix
+ * @param name  attribute local name
+ * @param namespaceURI  namespace URI
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatAttributeNS(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatAttributeNS(xmlTextWriter *writer,
                                      const xmlChar * prefix,
                                      const xmlChar * name,
                                      const xmlChar * namespaceURI,
@@ -2050,8 +2031,8 @@ xmlTextWriterWriteVFormatAttributeNS(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteAttributeNS(writer, prefix, name, namespaceURI,
                                        buf);
@@ -2061,73 +2042,55 @@ xmlTextWriterWriteVFormatAttributeNS(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteAttributeNS:
- * @writer:  the xmlTextWriterPtr
- * @prefix:  namespace prefix
- * @name:  attribute local name
- * @namespaceURI:  namespace URI
- * @content:  attribute content
- *
  * Write an xml attribute.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param prefix  namespace prefix
+ * @param name  attribute local name
+ * @param namespaceURI  namespace URI
+ * @param content  attribute content
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteAttributeNS(xmlTextWriterPtr writer,
+xmlTextWriterWriteAttributeNS(xmlTextWriter *writer,
                               const xmlChar * prefix, const xmlChar * name,
                               const xmlChar * namespaceURI,
                               const xmlChar * content)
 {
     int count;
     int sum;
-    xmlChar *buf;
 
     if ((writer == NULL) || (name == NULL) || (*name == '\0'))
         return -1;
 
-    buf = NULL;
-    if (prefix != NULL) {
-        buf = xmlStrdup(prefix);
-        buf = xmlStrcat(buf, BAD_CAST ":");
-    }
-    buf = xmlStrcat(buf, name);
-
     sum = 0;
-    count = xmlTextWriterWriteAttribute(writer, buf, content);
-    xmlFree(buf);
+    count = xmlTextWriterStartAttributeNS(writer, prefix, name, namespaceURI);
+    if (count < 0)
+        return -1;
+    sum += count;
+    count = xmlTextWriterWriteString(writer, content);
+    if (count < 0)
+        return -1;
+    sum += count;
+    count = xmlTextWriterEndAttribute(writer);
     if (count < 0)
         return -1;
     sum += count;
 
-    if (namespaceURI != NULL) {
-        buf = NULL;
-        buf = xmlStrdup(BAD_CAST "xmlns");
-        if (prefix != NULL) {
-            buf = xmlStrcat(buf, BAD_CAST ":");
-            buf = xmlStrcat(buf, prefix);
-        }
-        count = xmlTextWriterWriteAttribute(writer, buf, namespaceURI);
-        xmlFree(buf);
-        if (count < 0)
-            return -1;
-        sum += count;
-    }
     return sum;
 }
 
 /**
- * xmlTextWriterWriteFormatElement:
- * @writer:  the xmlTextWriterPtr
- * @name:  element name
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted xml element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  element name
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatElement(xmlTextWriterPtr writer,
+int
+xmlTextWriterWriteFormatElement(xmlTextWriter *writer,
                                 const xmlChar * name, const char *format,
                                 ...)
 {
@@ -2143,18 +2106,16 @@ xmlTextWriterWriteFormatElement(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteVFormatElement:
- * @writer:  the xmlTextWriterPtr
- * @name:  element name
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted xml element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  element name
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatElement(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatElement(xmlTextWriter *writer,
                                  const xmlChar * name, const char *format,
                                  va_list argptr)
 {
@@ -2165,8 +2126,8 @@ xmlTextWriterWriteVFormatElement(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteElement(writer, name, buf);
 
@@ -2175,17 +2136,15 @@ xmlTextWriterWriteVFormatElement(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteElement:
- * @writer:  the xmlTextWriterPtr
- * @name:  element name
- * @content:  element content
- *
  * Write an xml element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  element name
+ * @param content  element content
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteElement(xmlTextWriterPtr writer, const xmlChar * name,
+xmlTextWriterWriteElement(xmlTextWriter *writer, const xmlChar * name,
                           const xmlChar * content)
 {
     int count;
@@ -2196,10 +2155,12 @@ xmlTextWriterWriteElement(xmlTextWriterPtr writer, const xmlChar * name,
     if (count == -1)
         return -1;
     sum += count;
-    count = xmlTextWriterWriteString(writer, content);
-    if (count == -1)
-        return -1;
-    sum += count;
+    if (content != NULL) {
+	count = xmlTextWriterWriteString(writer, content);
+	if (count == -1)
+	    return -1;
+	sum += count;
+    }
     count = xmlTextWriterEndElement(writer);
     if (count == -1)
         return -1;
@@ -2209,20 +2170,18 @@ xmlTextWriterWriteElement(xmlTextWriterPtr writer, const xmlChar * name,
 }
 
 /**
- * xmlTextWriterWriteFormatElementNS:
- * @writer:  the xmlTextWriterPtr
- * @prefix:  namespace prefix
- * @name:  element local name
- * @namespaceURI:  namespace URI
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted xml element with namespace support.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param prefix  namespace prefix
+ * @param name  element local name
+ * @param namespaceURI  namespace URI
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatElementNS(xmlTextWriterPtr writer,
+int
+xmlTextWriterWriteFormatElementNS(xmlTextWriter *writer,
                                   const xmlChar * prefix,
                                   const xmlChar * name,
                                   const xmlChar * namespaceURI,
@@ -2241,20 +2200,18 @@ xmlTextWriterWriteFormatElementNS(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteVFormatElementNS:
- * @writer:  the xmlTextWriterPtr
- * @prefix:  namespace prefix
- * @name:  element local name
- * @namespaceURI:  namespace URI
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted xml element with namespace support.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param prefix  namespace prefix
+ * @param name  element local name
+ * @param namespaceURI  namespace URI
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatElementNS(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatElementNS(xmlTextWriter *writer,
                                    const xmlChar * prefix,
                                    const xmlChar * name,
                                    const xmlChar * namespaceURI,
@@ -2267,8 +2224,8 @@ xmlTextWriterWriteVFormatElementNS(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteElementNS(writer, prefix, name, namespaceURI,
                                      buf);
@@ -2278,19 +2235,17 @@ xmlTextWriterWriteVFormatElementNS(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteElementNS:
- * @writer:  the xmlTextWriterPtr
- * @prefix:  namespace prefix
- * @name:  element local name
- * @namespaceURI:  namespace URI
- * @content:  element content
- *
  * Write an xml element with namespace support.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param prefix  namespace prefix
+ * @param name  element local name
+ * @param namespaceURI  namespace URI
+ * @param content  element content
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteElementNS(xmlTextWriterPtr writer,
+xmlTextWriterWriteElementNS(xmlTextWriter *writer,
                             const xmlChar * prefix, const xmlChar * name,
                             const xmlChar * namespaceURI,
                             const xmlChar * content)
@@ -2320,16 +2275,14 @@ xmlTextWriterWriteElementNS(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterStartPI:
- * @writer:  the xmlTextWriterPtr
- * @target:  PI target
- *
  * Start an xml PI.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param target  PI target
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartPI(xmlTextWriterPtr writer, const xmlChar * target)
+xmlTextWriterStartPI(xmlTextWriter *writer, const xmlChar * target)
 {
     int count;
     int sum;
@@ -2358,6 +2311,11 @@ xmlTextWriterStartPI(xmlTextWriterPtr writer, const xmlChar * target)
                     sum += count;
                     /* fallthrough */
                 case XML_TEXTWRITER_NAME:
+                    /* Output namespace declarations */
+                    count = xmlTextWriterOutputNSDecl(writer);
+                    if (count < 0)
+                        return -1;
+                    sum += count;
                     count = xmlOutputBufferWriteString(writer->out, ">");
                     if (count < 0)
                         return -1;
@@ -2412,15 +2370,13 @@ xmlTextWriterStartPI(xmlTextWriterPtr writer, const xmlChar * target)
 }
 
 /**
- * xmlTextWriterEndPI:
- * @writer:  the xmlTextWriterPtr
- *
  * End the current xml PI.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterEndPI(xmlTextWriterPtr writer)
+xmlTextWriterEndPI(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -2453,8 +2409,8 @@ xmlTextWriterEndPI(xmlTextWriterPtr writer)
 
     if (writer->indent) {
         count = xmlOutputBufferWriteString(writer->out, "\n");
-        if (count < 0)
-        return -1;
+	if (count < 0)
+	return -1;
         sum += count;
     }
 
@@ -2463,18 +2419,16 @@ xmlTextWriterEndPI(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterWriteFormatPI:
- * @writer:  the xmlTextWriterPtr
- * @target:  PI target
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted PI.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param target  PI target
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatPI(xmlTextWriterPtr writer, const xmlChar * target,
+int
+xmlTextWriterWriteFormatPI(xmlTextWriter *writer, const xmlChar * target,
                            const char *format, ...)
 {
     int rc;
@@ -2489,18 +2443,16 @@ xmlTextWriterWriteFormatPI(xmlTextWriterPtr writer, const xmlChar * target,
 }
 
 /**
- * xmlTextWriterWriteVFormatPI:
- * @writer:  the xmlTextWriterPtr
- * @target:  PI target
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted xml PI.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param target  PI target
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatPI(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatPI(xmlTextWriter *writer,
                             const xmlChar * target, const char *format,
                             va_list argptr)
 {
@@ -2511,8 +2463,8 @@ xmlTextWriterWriteVFormatPI(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWritePI(writer, target, buf);
 
@@ -2521,17 +2473,15 @@ xmlTextWriterWriteVFormatPI(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWritePI:
- * @writer:  the xmlTextWriterPtr
- * @target:  PI target
- * @content:  PI content
- *
  * Write an xml PI.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param target  PI target
+ * @param content  PI content
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWritePI(xmlTextWriterPtr writer, const xmlChar * target,
+xmlTextWriterWritePI(xmlTextWriter *writer, const xmlChar * target,
                      const xmlChar * content)
 {
     int count;
@@ -2557,15 +2507,13 @@ xmlTextWriterWritePI(xmlTextWriterPtr writer, const xmlChar * target,
 }
 
 /**
- * xmlTextWriterStartCDATA:
- * @writer:  the xmlTextWriterPtr
- *
  * Start an xml CDATA section.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartCDATA(xmlTextWriterPtr writer)
+xmlTextWriterStartCDATA(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -2582,6 +2530,7 @@ xmlTextWriterStartCDATA(xmlTextWriterPtr writer)
         if (p != 0) {
             switch (p->state) {
                 case XML_TEXTWRITER_NONE:
+		case XML_TEXTWRITER_TEXT:
                 case XML_TEXTWRITER_PI:
                 case XML_TEXTWRITER_PI_TEXT:
                     break;
@@ -2592,6 +2541,11 @@ xmlTextWriterStartCDATA(xmlTextWriterPtr writer)
                     sum += count;
                     /* fallthrough */
                 case XML_TEXTWRITER_NAME:
+                    /* Output namespace declarations */
+                    count = xmlTextWriterOutputNSDecl(writer);
+                    if (count < 0)
+                        return -1;
+                    sum += count;
                     count = xmlOutputBufferWriteString(writer->out, ">");
                     if (count < 0)
                         return -1;
@@ -2630,15 +2584,13 @@ xmlTextWriterStartCDATA(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterEndCDATA:
- * @writer:  the xmlTextWriterPtr
- *
  * End an xml CDATA section.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterEndCDATA(xmlTextWriterPtr writer)
+xmlTextWriterEndCDATA(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -2673,17 +2625,15 @@ xmlTextWriterEndCDATA(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterWriteFormatCDATA:
- * @writer:  the xmlTextWriterPtr
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted xml CDATA.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatCDATA(xmlTextWriterPtr writer, const char *format,
+int
+xmlTextWriterWriteFormatCDATA(xmlTextWriter *writer, const char *format,
                               ...)
 {
     int rc;
@@ -2698,17 +2648,15 @@ xmlTextWriterWriteFormatCDATA(xmlTextWriterPtr writer, const char *format,
 }
 
 /**
- * xmlTextWriterWriteVFormatCDATA:
- * @writer:  the xmlTextWriterPtr
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted xml CDATA.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatCDATA(xmlTextWriterPtr writer, const char *format,
+xmlTextWriterWriteVFormatCDATA(xmlTextWriter *writer, const char *format,
                                va_list argptr)
 {
     int rc;
@@ -2718,8 +2666,8 @@ xmlTextWriterWriteVFormatCDATA(xmlTextWriterPtr writer, const char *format,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteCDATA(writer, buf);
 
@@ -2728,16 +2676,14 @@ xmlTextWriterWriteVFormatCDATA(xmlTextWriterPtr writer, const char *format,
 }
 
 /**
- * xmlTextWriterWriteCDATA:
- * @writer:  the xmlTextWriterPtr
- * @content:  CDATA content
- *
  * Write an xml CDATA.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param content  CDATA content
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteCDATA(xmlTextWriterPtr writer, const xmlChar * content)
+xmlTextWriterWriteCDATA(xmlTextWriter *writer, const xmlChar * content)
 {
     int count;
     int sum;
@@ -2762,18 +2708,16 @@ xmlTextWriterWriteCDATA(xmlTextWriterPtr writer, const xmlChar * content)
 }
 
 /**
- * xmlTextWriterStartDTD:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD
- * @pubid:  the public identifier, which is an alternative to the system identifier
- * @sysid:  the system identifier, which is the URI of the DTD
- *
  * Start an xml DTD.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD
+ * @param pubid  the public identifier, which is an alternative to the system identifier
+ * @param sysid  the system identifier, which is the URI of the DTD
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartDTD(xmlTextWriterPtr writer,
+xmlTextWriterStartDTD(xmlTextWriter *writer,
                       const xmlChar * name,
                       const xmlChar * pubid, const xmlChar * sysid)
 {
@@ -2872,7 +2816,7 @@ xmlTextWriterStartDTD(xmlTextWriterPtr writer,
                 return -1;
             sum += count;
         } else {
-                        if (writer->indent)
+			if (writer->indent)
             count = xmlOutputBufferWriteString(writer->out, "\n       ");
             else
                 count = xmlOutputBufferWrite(writer->out, 1, " ");
@@ -2902,15 +2846,13 @@ xmlTextWriterStartDTD(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterEndDTD:
- * @writer:  the xmlTextWriterPtr
- *
  * End an xml DTD.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterEndDTD(xmlTextWriterPtr writer)
+xmlTextWriterEndDTD(xmlTextWriter *writer)
 {
     int loop;
     int count;
@@ -2979,20 +2921,18 @@ xmlTextWriterEndDTD(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterWriteFormatDTD:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD
- * @pubid:  the public identifier, which is an alternative to the system identifier
- * @sysid:  the system identifier, which is the URI of the DTD
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a DTD with a formatted markup declarations part.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD
+ * @param pubid  the public identifier, which is an alternative to the system identifier
+ * @param sysid  the system identifier, which is the URI of the DTD
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatDTD(xmlTextWriterPtr writer,
+int
+xmlTextWriterWriteFormatDTD(xmlTextWriter *writer,
                             const xmlChar * name,
                             const xmlChar * pubid,
                             const xmlChar * sysid, const char *format, ...)
@@ -3010,20 +2950,18 @@ xmlTextWriterWriteFormatDTD(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteVFormatDTD:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD
- * @pubid:  the public identifier, which is an alternative to the system identifier
- * @sysid:  the system identifier, which is the URI of the DTD
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a DTD with a formatted markup declarations part.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD
+ * @param pubid  the public identifier, which is an alternative to the system identifier
+ * @param sysid  the system identifier, which is the URI of the DTD
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatDTD(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatDTD(xmlTextWriter *writer,
                              const xmlChar * name,
                              const xmlChar * pubid,
                              const xmlChar * sysid,
@@ -3036,8 +2974,8 @@ xmlTextWriterWriteVFormatDTD(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteDTD(writer, name, pubid, sysid, buf);
 
@@ -3046,19 +2984,17 @@ xmlTextWriterWriteVFormatDTD(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteDTD:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD
- * @pubid:  the public identifier, which is an alternative to the system identifier
- * @sysid:  the system identifier, which is the URI of the DTD
- * @subset:  string content of the DTD
- *
  * Write a DTD.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD
+ * @param pubid  the public identifier, which is an alternative to the system identifier
+ * @param sysid  the system identifier, which is the URI of the DTD
+ * @param subset  string content of the DTD
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteDTD(xmlTextWriterPtr writer,
+xmlTextWriterWriteDTD(xmlTextWriter *writer,
                       const xmlChar * name,
                       const xmlChar * pubid,
                       const xmlChar * sysid, const xmlChar * subset)
@@ -3086,16 +3022,14 @@ xmlTextWriterWriteDTD(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterStartDTDElement:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD element
- *
  * Start an xml DTD element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD element
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartDTDElement(xmlTextWriterPtr writer, const xmlChar * name)
+xmlTextWriterStartDTDElement(xmlTextWriter *writer, const xmlChar * name)
 {
     int count;
     int sum;
@@ -3174,15 +3108,13 @@ xmlTextWriterStartDTDElement(xmlTextWriterPtr writer, const xmlChar * name)
 }
 
 /**
- * xmlTextWriterEndDTDElement:
- * @writer:  the xmlTextWriterPtr
- *
  * End an xml DTD element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterEndDTDElement(xmlTextWriterPtr writer)
+xmlTextWriterEndDTDElement(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -3225,18 +3157,16 @@ xmlTextWriterEndDTDElement(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterWriteFormatDTDElement:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD element
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted DTD element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD element
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatDTDElement(xmlTextWriterPtr writer,
+int
+xmlTextWriterWriteFormatDTDElement(xmlTextWriter *writer,
                                    const xmlChar * name,
                                    const char *format, ...)
 {
@@ -3252,18 +3182,16 @@ xmlTextWriterWriteFormatDTDElement(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteVFormatDTDElement:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD element
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted DTD element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD element
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatDTDElement(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatDTDElement(xmlTextWriter *writer,
                                     const xmlChar * name,
                                     const char *format, va_list argptr)
 {
@@ -3274,8 +3202,8 @@ xmlTextWriterWriteVFormatDTDElement(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteDTDElement(writer, name, buf);
 
@@ -3284,17 +3212,15 @@ xmlTextWriterWriteVFormatDTDElement(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteDTDElement:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD element
- * @content:  content of the element
- *
  * Write a DTD element.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD element
+ * @param content  content of the element
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteDTDElement(xmlTextWriterPtr writer,
+xmlTextWriterWriteDTDElement(xmlTextWriter *writer,
                              const xmlChar * name, const xmlChar * content)
 {
     int count;
@@ -3323,16 +3249,14 @@ xmlTextWriterWriteDTDElement(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterStartDTDAttlist:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD ATTLIST
- *
  * Start an xml DTD ATTLIST.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD ATTLIST
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartDTDAttlist(xmlTextWriterPtr writer, const xmlChar * name)
+xmlTextWriterStartDTDAttlist(xmlTextWriter *writer, const xmlChar * name)
 {
     int count;
     int sum;
@@ -3411,15 +3335,13 @@ xmlTextWriterStartDTDAttlist(xmlTextWriterPtr writer, const xmlChar * name)
 }
 
 /**
- * xmlTextWriterEndDTDAttlist:
- * @writer:  the xmlTextWriterPtr
- *
  * End an xml DTD attribute list.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterEndDTDAttlist(xmlTextWriterPtr writer)
+xmlTextWriterEndDTDAttlist(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -3462,18 +3384,16 @@ xmlTextWriterEndDTDAttlist(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterWriteFormatDTDAttlist:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD ATTLIST
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted DTD ATTLIST.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD ATTLIST
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatDTDAttlist(xmlTextWriterPtr writer,
+int
+xmlTextWriterWriteFormatDTDAttlist(xmlTextWriter *writer,
                                    const xmlChar * name,
                                    const char *format, ...)
 {
@@ -3489,18 +3409,16 @@ xmlTextWriterWriteFormatDTDAttlist(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteVFormatDTDAttlist:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD ATTLIST
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted DTD ATTLIST.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD ATTLIST
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatDTDAttlist(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatDTDAttlist(xmlTextWriter *writer,
                                     const xmlChar * name,
                                     const char *format, va_list argptr)
 {
@@ -3511,8 +3429,8 @@ xmlTextWriterWriteVFormatDTDAttlist(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteDTDAttlist(writer, name, buf);
 
@@ -3521,17 +3439,15 @@ xmlTextWriterWriteVFormatDTDAttlist(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteDTDAttlist:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the DTD ATTLIST
- * @content:  content of the ATTLIST
- *
  * Write a DTD ATTLIST.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the DTD ATTLIST
+ * @param content  content of the ATTLIST
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteDTDAttlist(xmlTextWriterPtr writer,
+xmlTextWriterWriteDTDAttlist(xmlTextWriter *writer,
                              const xmlChar * name, const xmlChar * content)
 {
     int count;
@@ -3560,17 +3476,15 @@ xmlTextWriterWriteDTDAttlist(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterStartDTDEntity:
- * @writer:  the xmlTextWriterPtr
- * @pe:  TRUE if this is a parameter entity, FALSE if not
- * @name:  the name of the DTD ATTLIST
- *
  * Start an xml DTD ATTLIST.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param pe  TRUE if this is a parameter entity, FALSE if not
+ * @param name  the name of the DTD ATTLIST
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterStartDTDEntity(xmlTextWriterPtr writer,
+xmlTextWriterStartDTDEntity(xmlTextWriter *writer,
                             int pe, const xmlChar * name)
 {
     int count;
@@ -3662,15 +3576,13 @@ xmlTextWriterStartDTDEntity(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterEndDTDEntity:
- * @writer:  the xmlTextWriterPtr
- *
  * End an xml DTD entity.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterEndDTDEntity(xmlTextWriterPtr writer)
+xmlTextWriterEndDTDEntity(xmlTextWriter *writer)
 {
     int count;
     int sum;
@@ -3695,6 +3607,7 @@ xmlTextWriterEndDTDEntity(xmlTextWriterPtr writer)
             if (count < 0)
                 return -1;
             sum += count;
+            /* Falls through. */
         case XML_TEXTWRITER_DTD_ENTY:
         case XML_TEXTWRITER_DTD_PENT:
             count = xmlOutputBufferWriteString(writer->out, ">");
@@ -3718,19 +3631,17 @@ xmlTextWriterEndDTDEntity(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterWriteFormatDTDInternalEntity:
- * @writer:  the xmlTextWriterPtr
- * @pe:  TRUE if this is a parameter entity, FALSE if not
- * @name:  the name of the DTD entity
- * @format:  format string (see printf)
- * @...:  extra parameters for the format
- *
  * Write a formatted DTD internal entity.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param pe  TRUE if this is a parameter entity, FALSE if not
+ * @param name  the name of the DTD entity
+ * @param format  format string (see printf)
+ * @param ...  extra parameters for the format
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
-int XMLCDECL
-xmlTextWriterWriteFormatDTDInternalEntity(xmlTextWriterPtr writer,
+int
+xmlTextWriterWriteFormatDTDInternalEntity(xmlTextWriter *writer,
                                           int pe,
                                           const xmlChar * name,
                                           const char *format, ...)
@@ -3748,19 +3659,17 @@ xmlTextWriterWriteFormatDTDInternalEntity(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteVFormatDTDInternalEntity:
- * @writer:  the xmlTextWriterPtr
- * @pe:  TRUE if this is a parameter entity, FALSE if not
- * @name:  the name of the DTD entity
- * @format:  format string (see printf)
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Write a formatted DTD internal entity.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param pe  TRUE if this is a parameter entity, FALSE if not
+ * @param name  the name of the DTD entity
+ * @param format  format string (see printf)
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteVFormatDTDInternalEntity(xmlTextWriterPtr writer,
+xmlTextWriterWriteVFormatDTDInternalEntity(xmlTextWriter *writer,
                                            int pe,
                                            const xmlChar * name,
                                            const char *format,
@@ -3773,8 +3682,8 @@ xmlTextWriterWriteVFormatDTDInternalEntity(xmlTextWriterPtr writer,
         return -1;
 
     buf = xmlTextWriterVSprintf(format, argptr);
-    if (buf == 0)
-        return 0;
+    if (buf == NULL)
+        return -1;
 
     rc = xmlTextWriterWriteDTDInternalEntity(writer, pe, name, buf);
 
@@ -3783,21 +3692,19 @@ xmlTextWriterWriteVFormatDTDInternalEntity(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteDTDEntity:
- * @writer:  the xmlTextWriterPtr
- * @pe:  TRUE if this is a parameter entity, FALSE if not
- * @name:  the name of the DTD entity
- * @pubid:  the public identifier, which is an alternative to the system identifier
- * @sysid:  the system identifier, which is the URI of the DTD
- * @ndataid:  the xml notation name.
- * @content:  content of the entity
- *
  * Write a DTD entity.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param pe  TRUE if this is a parameter entity, FALSE if not
+ * @param name  the name of the DTD entity
+ * @param pubid  the public identifier, which is an alternative to the system identifier
+ * @param sysid  the system identifier, which is the URI of the DTD
+ * @param ndataid  the xml notation name.
+ * @param content  content of the entity
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteDTDEntity(xmlTextWriterPtr writer,
+xmlTextWriterWriteDTDEntity(xmlTextWriter *writer,
                             int pe,
                             const xmlChar * name,
                             const xmlChar * pubid,
@@ -3819,18 +3726,16 @@ xmlTextWriterWriteDTDEntity(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteDTDInternalEntity:
- * @writer:  the xmlTextWriterPtr
- * @pe:  TRUE if this is a parameter entity, FALSE if not
- * @name:  the name of the DTD entity
- * @content:  content of the entity
- *
  * Write a DTD internal entity.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param pe  TRUE if this is a parameter entity, FALSE if not
+ * @param name  the name of the DTD entity
+ * @param content  content of the entity
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteDTDInternalEntity(xmlTextWriterPtr writer,
+xmlTextWriterWriteDTDInternalEntity(xmlTextWriter *writer,
                                     int pe,
                                     const xmlChar * name,
                                     const xmlChar * content)
@@ -3861,20 +3766,18 @@ xmlTextWriterWriteDTDInternalEntity(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteDTDExternalEntity:
- * @writer:  the xmlTextWriterPtr
- * @pe:  TRUE if this is a parameter entity, FALSE if not
- * @name:  the name of the DTD entity
- * @pubid:  the public identifier, which is an alternative to the system identifier
- * @sysid:  the system identifier, which is the URI of the DTD
- * @ndataid:  the xml notation name.
+ * Write a DTD external entity. The entity must have been started with #xmlTextWriterStartDTDEntity
  *
- * Write a DTD external entity. The entity must have been started with xmlTextWriterStartDTDEntity
- *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param pe  TRUE if this is a parameter entity, FALSE if not
+ * @param name  the name of the DTD entity
+ * @param pubid  the public identifier, which is an alternative to the system identifier
+ * @param sysid  the system identifier, which is the URI of the DTD
+ * @param ndataid  the xml notation name.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteDTDExternalEntity(xmlTextWriterPtr writer,
+xmlTextWriterWriteDTDExternalEntity(xmlTextWriter *writer,
                                     int pe,
                                     const xmlChar * name,
                                     const xmlChar * pubid,
@@ -3911,18 +3814,16 @@ xmlTextWriterWriteDTDExternalEntity(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteDTDExternalEntityContents:
- * @writer:  the xmlTextWriterPtr
- * @pubid:  the public identifier, which is an alternative to the system identifier
- * @sysid:  the system identifier, which is the URI of the DTD
- * @ndataid:  the xml notation name.
- *
  * Write the contents of a DTD external entity.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param pubid  the public identifier, which is an alternative to the system identifier
+ * @param sysid  the system identifier, which is the URI of the DTD
+ * @param ndataid  the xml notation name.
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteDTDExternalEntityContents(xmlTextWriterPtr writer,
+xmlTextWriterWriteDTDExternalEntityContents(xmlTextWriter *writer,
                                             const xmlChar * pubid,
                                             const xmlChar * sysid,
                                             const xmlChar * ndataid)
@@ -4043,18 +3944,16 @@ xmlTextWriterWriteDTDExternalEntityContents(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterWriteDTDNotation:
- * @writer:  the xmlTextWriterPtr
- * @name:  the name of the xml notation
- * @pubid:  the public identifier, which is an alternative to the system identifier
- * @sysid:  the system identifier, which is the URI of the DTD
- *
  * Write a DTD entity.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @param name  the name of the xml notation
+ * @param pubid  the public identifier, which is an alternative to the system identifier
+ * @param sysid  the system identifier, which is the URI of the DTD
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterWriteDTDNotation(xmlTextWriterPtr writer,
+xmlTextWriterWriteDTDNotation(xmlTextWriter *writer,
                               const xmlChar * name,
                               const xmlChar * pubid, const xmlChar * sysid)
 {
@@ -4166,15 +4065,13 @@ xmlTextWriterWriteDTDNotation(xmlTextWriterPtr writer,
 }
 
 /**
- * xmlTextWriterFlush:
- * @writer:  the xmlTextWriterPtr
- *
  * Flush the output buffer.
  *
- * Returns the bytes written (may be 0 because of buffering) or -1 in case of error
+ * @param writer  the xmlTextWriter
+ * @returns the bytes written (may be 0 because of buffering) or -1 in case of error
  */
 int
-xmlTextWriterFlush(xmlTextWriterPtr writer)
+xmlTextWriterFlush(xmlTextWriter *writer)
 {
     int count;
 
@@ -4190,14 +4087,40 @@ xmlTextWriterFlush(xmlTextWriterPtr writer)
 }
 
 /**
+ * Flushes and closes the output buffer.
+ *
+ * @since 2.13.0
+ *
+ * @param writer  the xmlTextWriter
+ * @returns an xmlParserErrors code.
+ */
+int
+xmlTextWriterClose(xmlTextWriter *writer)
+{
+    int result;
+
+    if ((writer == NULL) || (writer->out == NULL))
+        return XML_ERR_ARGUMENT;
+
+    result = xmlOutputBufferClose(writer->out);
+    writer->out = NULL;
+
+    if (result >= 0)
+        result = XML_ERR_OK;
+    else
+        result = -result;
+
+    return result;
+}
+
+/**
  * misc
  */
 
 /**
- * xmlFreeTextWriterStackEntry:
- * @lk:  the xmlLinkPtr
- *
  * Free callback for the xmlList.
+ *
+ * @param lk  the xmlLink
  */
 static void
 xmlFreeTextWriterStackEntry(xmlLinkPtr lk)
@@ -4214,13 +4137,11 @@ xmlFreeTextWriterStackEntry(xmlLinkPtr lk)
 }
 
 /**
- * xmlCmpTextWriterStackEntry:
- * @data0:  the first data
- * @data1:  the second data
- *
  * Compare callback for the xmlList.
  *
- * Returns -1, 0, 1
+ * @param data0  the first data
+ * @param data1  the second data
+ * @returns -1, 0, 1
  */
 static int
 xmlCmpTextWriterStackEntry(const void *data0, const void *data1)
@@ -4248,10 +4169,56 @@ xmlCmpTextWriterStackEntry(const void *data0, const void *data1)
  */
 
 /**
- * xmlFreeTextWriterNsStackEntry:
- * @lk:  the xmlLinkPtr
+ * Output the current namespace declarations.
  *
+ * @param writer  the xmlTextWriter
+ */
+static int
+xmlTextWriterOutputNSDecl(xmlTextWriterPtr writer)
+{
+    xmlLinkPtr lk;
+    xmlTextWriterNsStackEntry *np;
+    int count;
+    int sum;
+
+    if ((writer == NULL) || (writer->nsstack == NULL))
+        return -1;
+
+    sum = 0;
+    while (!xmlListEmpty(writer->nsstack)) {
+        xmlChar *namespaceURI = NULL;
+        xmlChar *prefix = NULL;
+
+        lk = xmlListFront(writer->nsstack);
+        np = (xmlTextWriterNsStackEntry *) xmlLinkGetData(lk);
+
+        if (np != 0) {
+            namespaceURI = xmlStrdup(np->uri);
+            prefix = xmlStrdup(np->prefix);
+        }
+
+        xmlListPopFront(writer->nsstack);
+
+        if (np != 0) {
+            count = xmlTextWriterWriteAttribute(writer, prefix, namespaceURI);
+            xmlFree(namespaceURI);
+            xmlFree(prefix);
+
+            if (count < 0) {
+                xmlListDelete(writer->nsstack);
+                writer->nsstack = NULL;
+                return -1;
+            }
+            sum += count;
+        }
+    }
+    return sum;
+}
+
+/**
  * Free callback for the xmlList.
+ *
+ * @param lk  the xmlLink
  */
 static void
 xmlFreeTextWriterNsStackEntry(xmlLinkPtr lk)
@@ -4271,13 +4238,11 @@ xmlFreeTextWriterNsStackEntry(xmlLinkPtr lk)
 }
 
 /**
- * xmlCmpTextWriterNsStackEntry:
- * @data0:  the first data
- * @data1:  the second data
- *
  * Compare callback for the xmlList.
  *
- * Returns -1, 0, 1
+ * @param data0  the first data
+ * @param data1  the second data
+ * @returns -1, 0, 1
  */
 static int
 xmlCmpTextWriterNsStackEntry(const void *data0, const void *data1)
@@ -4300,29 +4265,28 @@ xmlCmpTextWriterNsStackEntry(const void *data0, const void *data1)
 
     rc = xmlStrcmp(p0->prefix, p1->prefix);
 
-    if (rc == 0)
-        rc = p0->elem == p1->elem;
+    if ((rc != 0) || (p0->elem != p1->elem))
+        rc = -1;
 
     return rc;
 }
 
 /**
- * xmlTextWriterWriteDocCallback:
- * @context:  the xmlBufferPtr
- * @str:  the data to write
- * @len:  the length of the data
- *
  * Write callback for the xmlOutputBuffer with target xmlBuffer
  *
- * Returns -1, 0, 1
+ * @param context  the xmlBuffer
+ * @param str  the data to write
+ * @param len  the length of the data
+ * @returns -1, 0, 1
  */
 static int
-xmlTextWriterWriteDocCallback(void *context, const xmlChar * str, int len)
+xmlTextWriterWriteDocCallback(void *context, const char *str, int len)
 {
     xmlParserCtxtPtr ctxt = (xmlParserCtxtPtr) context;
     int rc;
 
-    if ((rc = xmlParseChunk(ctxt, (const char *) str, len, 0)) != 0) {
+    rc = xmlParseChunk(ctxt, str, len, 0);
+    if (rc != 0) {
         xmlWriterErrMsgInt(NULL, XML_ERR_INTERNAL_ERROR,
                         "xmlTextWriterWriteDocCallback : XML error %d !\n",
                         rc);
@@ -4333,12 +4297,10 @@ xmlTextWriterWriteDocCallback(void *context, const xmlChar * str, int len)
 }
 
 /**
- * xmlTextWriterCloseDocCallback:
- * @context:  the xmlBufferPtr
- *
  * Close callback for the xmlOutputBuffer with target xmlBuffer
  *
- * Returns -1, 0, 1
+ * @param context  the xmlBuffer
+ * @returns -1, 0, 1
  */
 static int
 xmlTextWriterCloseDocCallback(void *context)
@@ -4346,9 +4308,10 @@ xmlTextWriterCloseDocCallback(void *context)
     xmlParserCtxtPtr ctxt = (xmlParserCtxtPtr) context;
     int rc;
 
-    if ((rc = xmlParseChunk(ctxt, NULL, 0, 1)) != 0) {
+    rc = xmlParseChunk(ctxt, NULL, 0, 1);
+    if (rc != 0) {
         xmlWriterErrMsgInt(NULL, XML_ERR_INTERNAL_ERROR,
-                        "xmlTextWriterWriteDocCallback : XML error %d !\n",
+                        "xmlTextWriterCloseDocCallback : XML error %d !\n",
                         rc);
         return -1;
     }
@@ -4357,13 +4320,11 @@ xmlTextWriterCloseDocCallback(void *context)
 }
 
 /**
- * xmlTextWriterVSprintf:
- * @format:  see printf
- * @argptr:  pointer to the first member of the variable argument list.
- *
  * Utility function for formatted output
  *
- * Returns a new xmlChar buffer with the data or NULL on error. This buffer must be freed.
+ * @param format  see printf
+ * @param argptr  pointer to the first member of the variable argument list.
+ * @returns a new xmlChar buffer with the data or NULL on error. This buffer must be freed.
  */
 static xmlChar *
 xmlTextWriterVSprintf(const char *format, va_list argptr)
@@ -4381,11 +4342,16 @@ xmlTextWriterVSprintf(const char *format, va_list argptr)
         return NULL;
     }
 
-    VA_COPY(locarg, argptr);
+    va_copy(locarg, argptr);
     while (((count = vsnprintf((char *) buf, size, format, locarg)) < 0)
-           || (count == size - 1) || (count == size) || (count > size)) {
-        va_end(locarg);
+           || (count >= size - 1)) {
+	va_end(locarg);
         xmlFree(buf);
+        if (size > INT_MAX - BUFSIZ) {
+           xmlWriterErrMsg(NULL, XML_ERR_ARGUMENT,
+                           "xmlTextWriterVSprintf : invalid format / argument!\n");
+           return NULL;
+        }
         size += BUFSIZ;
         buf = (xmlChar *) xmlMalloc(size);
         if (buf == NULL) {
@@ -4393,7 +4359,7 @@ xmlTextWriterVSprintf(const char *format, va_list argptr)
                             "xmlTextWriterVSprintf : out of memory!\n");
             return NULL;
         }
-        VA_COPY(locarg, argptr);
+	va_copy(locarg, argptr);
     }
     va_end(locarg);
 
@@ -4401,10 +4367,9 @@ xmlTextWriterVSprintf(const char *format, va_list argptr)
 }
 
 /**
- * xmlTextWriterStartDocumentCallback:
- * @ctx: the user data (XML parser context)
- *
  * called at the start of document processing.
+ *
+ * @param ctx  the user data (XML parser context)
  */
 static void
 xmlTextWriterStartDocumentCallback(void *ctx)
@@ -4412,28 +4377,17 @@ xmlTextWriterStartDocumentCallback(void *ctx)
     xmlParserCtxtPtr ctxt = (xmlParserCtxtPtr) ctx;
     xmlDocPtr doc;
 
-    if (ctxt->html) {
 #ifdef LIBXML_HTML_ENABLED
+    if (ctxt->html) {
         if (ctxt->myDoc == NULL)
             ctxt->myDoc = htmlNewDocNoDtD(NULL, NULL);
         if (ctxt->myDoc == NULL) {
-            if ((ctxt->sax != NULL) && (ctxt->sax->error != NULL))
-                ctxt->sax->error(ctxt->userData,
-                                 "SAX.startDocument(): out of memory\n");
-            ctxt->errNo = XML_ERR_NO_MEMORY;
-            ctxt->instate = XML_PARSER_EOF;
-            ctxt->disableSAX = 1;
+            xmlCtxtErrMemory(ctxt);
             return;
         }
-#else
-        xmlWriterErrMsg(NULL, XML_ERR_INTERNAL_ERROR,
-                        "libxml2 built without HTML support\n");
-        ctxt->errNo = XML_ERR_INTERNAL_ERROR;
-        ctxt->instate = XML_PARSER_EOF;
-        ctxt->disableSAX = 1;
-        return;
+    } else
 #endif
-    } else {
+    {
         doc = ctxt->myDoc;
         if (doc == NULL)
             doc = ctxt->myDoc = xmlNewDoc(ctxt->version);
@@ -4446,12 +4400,7 @@ xmlTextWriterStartDocumentCallback(void *ctx)
                 doc->standalone = ctxt->standalone;
             }
         } else {
-            if ((ctxt->sax != NULL) && (ctxt->sax->error != NULL))
-                ctxt->sax->error(ctxt->userData,
-                                 "SAX.startDocument(): out of memory\n");
-            ctxt->errNo = XML_ERR_NO_MEMORY;
-            ctxt->instate = XML_PARSER_EOF;
-            ctxt->disableSAX = 1;
+            xmlCtxtErrMemory(ctxt);
             return;
         }
     }
@@ -4466,16 +4415,14 @@ xmlTextWriterStartDocumentCallback(void *ctx)
 }
 
 /**
- * xmlTextWriterSetIndent:
- * @writer:  the xmlTextWriterPtr
- * @indent:  do indentation?
- *
  * Set indentation output. indent = 0 do not indentation. indent > 0 do indentation.
  *
- * Returns -1 on error or 0 otherwise.
+ * @param writer  the xmlTextWriter
+ * @param indent  do indentation?
+ * @returns -1 on error or 0 otherwise.
  */
 int
-xmlTextWriterSetIndent(xmlTextWriterPtr writer, int indent)
+xmlTextWriterSetIndent(xmlTextWriter *writer, int indent)
 {
     if ((writer == NULL) || (indent < 0))
         return -1;
@@ -4487,16 +4434,14 @@ xmlTextWriterSetIndent(xmlTextWriterPtr writer, int indent)
 }
 
 /**
- * xmlTextWriterSetIndentString:
- * @writer:  the xmlTextWriterPtr
- * @str:  the xmlChar string
- *
  * Set string indentation.
  *
- * Returns -1 on error or 0 otherwise.
+ * @param writer  the xmlTextWriter
+ * @param str  the xmlChar string
+ * @returns -1 on error or 0 otherwise.
  */
 int
-xmlTextWriterSetIndentString(xmlTextWriterPtr writer, const xmlChar * str)
+xmlTextWriterSetIndentString(xmlTextWriter *writer, const xmlChar * str)
 {
     if ((writer == NULL) || (!str))
         return -1;
@@ -4512,12 +4457,28 @@ xmlTextWriterSetIndentString(xmlTextWriterPtr writer, const xmlChar * str)
 }
 
 /**
- * xmlTextWriterWriteIndent:
- * @writer:  the xmlTextWriterPtr
+ * Set the character used for quoting attributes.
  *
+ * @param writer  the xmlTextWriter
+ * @param quotechar  the quote character
+ * @returns -1 on error or 0 otherwise.
+ */
+int
+xmlTextWriterSetQuoteChar(xmlTextWriter *writer, xmlChar quotechar)
+{
+    if ((writer == NULL) || ((quotechar != '\'') && (quotechar != '"')))
+        return -1;
+
+    writer->qchar = quotechar;
+
+    return 0;
+}
+
+/**
  * Write indent string.
  *
- * Returns -1 on error or the number of strings written.
+ * @param writer  the xmlTextWriter
+ * @returns -1 on error or the number of strings written.
  */
 static int
 xmlTextWriterWriteIndent(xmlTextWriterPtr writer)
@@ -4540,13 +4501,11 @@ xmlTextWriterWriteIndent(xmlTextWriterPtr writer)
 }
 
 /**
- * xmlTextWriterHandleStateDependencies:
- * @writer:  the xmlTextWriterPtr
- * @p:  the xmlTextWriterStackEntry
- *
  * Write state dependent strings.
  *
- * Returns -1 on error or the number of characters written.
+ * @param writer  the xmlTextWriter
+ * @param p  the xmlTextWriterStackEntry
+ * @returns -1 on error or the number of characters written.
  */
 static int
 xmlTextWriterHandleStateDependencies(xmlTextWriterPtr writer,
@@ -4568,6 +4527,11 @@ xmlTextWriterHandleStateDependencies(xmlTextWriterPtr writer,
         sum = 0;
         switch (p->state) {
             case XML_TEXTWRITER_NAME:
+                /* Output namespace declarations */
+                count = xmlTextWriterOutputNSDecl(writer);
+                if (count < 0)
+                    return -1;
+                sum += count;
                 extra[0] = '>';
                 p->state = XML_TEXTWRITER_TEXT;
                 break;
@@ -4609,6 +4573,4 @@ xmlTextWriterHandleStateDependencies(xmlTextWriterPtr writer,
     return sum;
 }
 
-#define bottom_xmlwriter
-#include "elfgcchack.h"
 #endif

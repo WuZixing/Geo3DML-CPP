@@ -1,81 +1,101 @@
-/*
- * Summary: minimal HTTP implementation
- * Description: minimal HTTP implementation allowing to fetch resources
+/**
+ * @file
+ * 
+ * @brief minimal HTTP implementation
+ * 
+ * minimal HTTP implementation allowing to fetch resources
  *              like external subset.
  *
- * Copy: See Copyright for the status of this software.
+ * @copyright See Copyright for the status of this software.
  *
- * Author: Daniel Veillard
+ * @author Daniel Veillard
  */
- 
+
 #ifndef __NANO_HTTP_H__
 #define __NANO_HTTP_H__
 
-#include "xmlversion.h"
+#include <libxml/xmlversion.h>
 
-#ifdef LIBXML_HTTP_ENABLED
+#ifdef LIBXML_HTTP_STUBS_ENABLED
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-XMLPUBFUN void XMLCALL
-        xmlNanoHTTPInit         (void);
-XMLPUBFUN void XMLCALL  
-        xmlNanoHTTPCleanup      (void);
-XMLPUBFUN void XMLCALL  
-        xmlNanoHTTPScanProxy    (const char *URL);
-XMLPUBFUN int XMLCALL   
-        xmlNanoHTTPFetch        (const char *URL,
-                                 const char *filename,
-                                 char **contentType);
-XMLPUBFUN void * XMLCALL        
-        xmlNanoHTTPMethod       (const char *URL,
-                                 const char *method,
-                                 const char *input,
-                                 char **contentType,
-                                 const char *headers,
-                                 int   ilen);
-XMLPUBFUN void * XMLCALL        
-        xmlNanoHTTPMethodRedir  (const char *URL,
-                                 const char *method,
-                                 const char *input,
-                                 char **contentType,
-                                 char **redir,
-                                 const char *headers,
-                                 int   ilen);
-XMLPUBFUN void * XMLCALL        
-        xmlNanoHTTPOpen         (const char *URL,
-                                 char **contentType);
-XMLPUBFUN void * XMLCALL        
-        xmlNanoHTTPOpenRedir    (const char *URL,
-                                 char **contentType,
-                                 char **redir);
-XMLPUBFUN int XMLCALL   
-        xmlNanoHTTPReturnCode   (void *ctx);
-XMLPUBFUN const char * XMLCALL 
-        xmlNanoHTTPAuthHeader   (void *ctx);
-XMLPUBFUN const char * XMLCALL
-        xmlNanoHTTPRedir        (void *ctx);
-XMLPUBFUN int XMLCALL
-        xmlNanoHTTPContentLength( void * ctx );
-XMLPUBFUN const char * XMLCALL
-        xmlNanoHTTPEncoding     (void *ctx);
-XMLPUBFUN const char * XMLCALL
-        xmlNanoHTTPMimeType     (void *ctx);
-XMLPUBFUN int XMLCALL   
-        xmlNanoHTTPRead         (void *ctx,
-                                 void *dest,
-                                 int len);
+XML_DEPRECATED
+XMLPUBFUN void
+	xmlNanoHTTPInit		(void);
+XML_DEPRECATED
+XMLPUBFUN void
+	xmlNanoHTTPCleanup	(void);
+XML_DEPRECATED
+XMLPUBFUN void
+	xmlNanoHTTPScanProxy	(const char *URL);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlNanoHTTPFetch	(const char *URL,
+				 const char *filename,
+				 char **contentType);
+XML_DEPRECATED
+XMLPUBFUN void *
+	xmlNanoHTTPMethod	(const char *URL,
+				 const char *method,
+				 const char *input,
+				 char **contentType,
+				 const char *headers,
+				 int   ilen);
+XML_DEPRECATED
+XMLPUBFUN void *
+	xmlNanoHTTPMethodRedir	(const char *URL,
+				 const char *method,
+				 const char *input,
+				 char **contentType,
+				 char **redir,
+				 const char *headers,
+				 int   ilen);
+XML_DEPRECATED
+XMLPUBFUN void *
+	xmlNanoHTTPOpen		(const char *URL,
+				 char **contentType);
+XML_DEPRECATED
+XMLPUBFUN void *
+	xmlNanoHTTPOpenRedir	(const char *URL,
+				 char **contentType,
+				 char **redir);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlNanoHTTPReturnCode	(void *ctx);
+XML_DEPRECATED
+XMLPUBFUN const char *
+	xmlNanoHTTPAuthHeader	(void *ctx);
+XML_DEPRECATED
+XMLPUBFUN const char *
+	xmlNanoHTTPRedir	(void *ctx);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlNanoHTTPContentLength( void * ctx );
+XML_DEPRECATED
+XMLPUBFUN const char *
+	xmlNanoHTTPEncoding	(void *ctx);
+XML_DEPRECATED
+XMLPUBFUN const char *
+	xmlNanoHTTPMimeType	(void *ctx);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlNanoHTTPRead		(void *ctx,
+				 void *dest,
+				 int len);
 #ifdef LIBXML_OUTPUT_ENABLED
-XMLPUBFUN int XMLCALL   
-        xmlNanoHTTPSave         (void *ctxt,
-                                 const char *filename);
+XML_DEPRECATED
+XMLPUBFUN int
+	xmlNanoHTTPSave		(void *ctxt,
+				 const char *filename);
 #endif /* LIBXML_OUTPUT_ENABLED */
-XMLPUBFUN void XMLCALL  
-        xmlNanoHTTPClose        (void *ctx);
+XML_DEPRECATED
+XMLPUBFUN void
+	xmlNanoHTTPClose	(void *ctx);
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* LIBXML_HTTP_ENABLED */
+#endif /* LIBXML_HTTP_STUBS_ENABLED */
 #endif /* __NANO_HTTP_H__ */

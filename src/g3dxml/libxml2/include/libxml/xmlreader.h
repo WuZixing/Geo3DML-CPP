@@ -1,32 +1,48 @@
-/*
- * Summary: the XMLReader implementation
- * Description: API of the XML streaming API based on C# interfaces.
+/**
+ * @file
+ * 
+ * @brief the XMLReader implementation
+ * 
+ * API of the XML streaming API based on C\# interfaces.
  *
- * Copy: See Copyright for the status of this software.
+ * @copyright See Copyright for the status of this software.
  *
- * Author: Daniel Veillard
+ * @author Daniel Veillard
  */
 
 #ifndef __XML_XMLREADER_H__
 #define __XML_XMLREADER_H__
 
-#include "xmlversion.h"
-#include "tree.h"
-#include "xmlIO.h"
-#ifdef LIBXML_SCHEMAS_ENABLED
-#include "relaxng.h"
-#include "xmlschemas.h"
+#include <libxml/xmlversion.h>
+#include <libxml/tree.h>
+#include <libxml/xmlerror.h>
+#include <libxml/xmlIO.h>
+#ifdef LIBXML_RELAXNG_ENABLED
+#include <libxml/relaxng.h>
 #endif
-
-#ifdef LIBXML_READER_ENABLED
+#ifdef LIBXML_SCHEMAS_ENABLED
+#include <libxml/xmlschemas.h>
+#endif
+#include <libxml/parser.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /**
- * xmlTextReaderMode:
- *
+ * How severe an error callback is when the per-reader error callback API
+ * is used.
+ */
+typedef enum {
+    XML_PARSER_SEVERITY_VALIDITY_WARNING = 1,
+    XML_PARSER_SEVERITY_VALIDITY_ERROR = 2,
+    XML_PARSER_SEVERITY_WARNING = 3,
+    XML_PARSER_SEVERITY_ERROR = 4
+} xmlParserSeverities;
+
+#ifdef LIBXML_READER_ENABLED
+
+/**
  * Internal state values for the reader.
  */
 typedef enum {
@@ -39,374 +55,396 @@ typedef enum {
 } xmlTextReaderMode;
 
 /**
- * xmlParserProperties:
- *
- * Some common options to use with xmlTextReaderSetParserProp, but it
- * is better to use xmlParserOption and the xmlReaderNewxxx and 
+ * Some common options to use with #xmlTextReaderSetParserProp, but it
+ * is better to use xmlParserOption and the xmlReaderNewxxx and
  * xmlReaderForxxx APIs now.
  */
 typedef enum {
+    /* load external DTD */
     XML_PARSER_LOADDTD = 1,
+    /* use default attributes */
     XML_PARSER_DEFAULTATTRS = 2,
+    /* DTD validation */
     XML_PARSER_VALIDATE = 3,
+    /* substitute entities */
     XML_PARSER_SUBST_ENTITIES = 4
 } xmlParserProperties;
 
 /**
- * xmlParserSeverities:
- *
- * How severe an error callback is when the per-reader error callback API
- * is used.
- */
-typedef enum {
-    XML_PARSER_SEVERITY_VALIDITY_WARNING = 1,
-    XML_PARSER_SEVERITY_VALIDITY_ERROR = 2,
-    XML_PARSER_SEVERITY_WARNING = 3,
-    XML_PARSER_SEVERITY_ERROR = 4
-} xmlParserSeverities;
-
-/**
- * xmlReaderTypes:
- *
  * Predefined constants for the different types of nodes.
  */
 typedef enum {
+    /** unknown or error */
     XML_READER_TYPE_NONE = 0,
+    /** element */
     XML_READER_TYPE_ELEMENT = 1,
+    /** attribute */
     XML_READER_TYPE_ATTRIBUTE = 2,
+    /** text */
     XML_READER_TYPE_TEXT = 3,
+    /** CDATA section */
     XML_READER_TYPE_CDATA = 4,
+    /** entity reference */
     XML_READER_TYPE_ENTITY_REFERENCE = 5,
+    /** unused */
     XML_READER_TYPE_ENTITY = 6,
+    /** processing instruction */
     XML_READER_TYPE_PROCESSING_INSTRUCTION = 7,
+    /** comment */
     XML_READER_TYPE_COMMENT = 8,
+    /** document */
     XML_READER_TYPE_DOCUMENT = 9,
+    /** unused */
     XML_READER_TYPE_DOCUMENT_TYPE = 10,
+    /** document fragment */
     XML_READER_TYPE_DOCUMENT_FRAGMENT = 11,
+    /** notation, unused */
     XML_READER_TYPE_NOTATION = 12,
+    /** whitespace */
     XML_READER_TYPE_WHITESPACE = 13,
+    /** significant whitespace */
     XML_READER_TYPE_SIGNIFICANT_WHITESPACE = 14,
+    /** end of element */
     XML_READER_TYPE_END_ELEMENT = 15,
+    /** unused */
     XML_READER_TYPE_END_ENTITY = 16,
+    /** unused */
     XML_READER_TYPE_XML_DECLARATION = 17
 } xmlReaderTypes;
 
-/**
- * xmlTextReader:
- *
- * Structure for an xmlReader context.
- */
+/** xmlReader context */
 typedef struct _xmlTextReader xmlTextReader;
-
-/**
- * xmlTextReaderPtr:
- *
- * Pointer to an xmlReader context.
- */
 typedef xmlTextReader *xmlTextReaderPtr;
 
 /*
  * Constructors & Destructor
  */
-XMLPUBFUN xmlTextReaderPtr XMLCALL
-                        xmlNewTextReader        (xmlParserInputBufferPtr input,
-                                                 const char *URI);
-XMLPUBFUN xmlTextReaderPtr XMLCALL      
-                        xmlNewTextReaderFilename(const char *URI);
-XMLPUBFUN void XMLCALL                  
-                        xmlFreeTextReader       (xmlTextReaderPtr reader);
+XMLPUBFUN xmlTextReader *
+			xmlNewTextReader	(xmlParserInputBuffer *input,
+	                                         const char *URI);
+XMLPUBFUN xmlTextReader *
+			xmlNewTextReaderFilename(const char *URI);
+
+XMLPUBFUN void
+			xmlFreeTextReader	(xmlTextReader *reader);
+
+XMLPUBFUN int
+            xmlTextReaderSetup(xmlTextReader *reader,
+                   xmlParserInputBuffer *input, const char *URL,
+                   const char *encoding, int options);
+XMLPUBFUN void
+            xmlTextReaderSetMaxAmplification(xmlTextReader *reader,
+                   unsigned maxAmpl);
+XMLPUBFUN const xmlError *
+            xmlTextReaderGetLastError(xmlTextReader *reader);
 
 /*
  * Iterators
  */
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderRead       (xmlTextReaderPtr reader);
+XMLPUBFUN int
+			xmlTextReaderRead	(xmlTextReader *reader);
 
 #ifdef LIBXML_WRITER_ENABLED
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderReadInnerXml       (xmlTextReaderPtr reader);
-                        
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderReadOuterXml       (xmlTextReaderPtr reader);
+XMLPUBFUN xmlChar *
+			xmlTextReaderReadInnerXml(xmlTextReader *reader);
+
+XMLPUBFUN xmlChar *
+			xmlTextReaderReadOuterXml(xmlTextReader *reader);
 #endif
 
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderReadString         (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderReadAttributeValue (xmlTextReaderPtr reader);
+XMLPUBFUN xmlChar *
+			xmlTextReaderReadString	(xmlTextReader *reader);
+XMLPUBFUN int
+			xmlTextReaderReadAttributeValue(xmlTextReader *reader);
 
 /*
  * Attributes of the node
  */
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderAttributeCount(xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderDepth      (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderHasAttributes(xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderHasValue(xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderIsDefault  (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderIsEmptyElement(xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderNodeType   (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderQuoteChar  (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                        xmlTextReaderReadState  (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL
-                        xmlTextReaderIsNamespaceDecl(xmlTextReaderPtr reader);
+XMLPUBFUN int
+			xmlTextReaderAttributeCount(xmlTextReader *reader);
+XMLPUBFUN int
+			xmlTextReaderDepth	(xmlTextReader *reader);
+XMLPUBFUN int
+			xmlTextReaderHasAttributes(xmlTextReader *reader);
+XMLPUBFUN int
+			xmlTextReaderHasValue(xmlTextReader *reader);
+XMLPUBFUN int
+			xmlTextReaderIsDefault	(xmlTextReader *reader);
+XMLPUBFUN int
+			xmlTextReaderIsEmptyElement(xmlTextReader *reader);
+XMLPUBFUN int
+			xmlTextReaderNodeType	(xmlTextReader *reader);
+XMLPUBFUN int
+			xmlTextReaderQuoteChar	(xmlTextReader *reader);
+XMLPUBFUN int
+			xmlTextReaderReadState	(xmlTextReader *reader);
+XMLPUBFUN int
+                        xmlTextReaderIsNamespaceDecl(xmlTextReader *reader);
 
-XMLPUBFUN const xmlChar * XMLCALL       
-                    xmlTextReaderConstBaseUri   (xmlTextReaderPtr reader);
-XMLPUBFUN const xmlChar * XMLCALL       
-                    xmlTextReaderConstLocalName (xmlTextReaderPtr reader);
-XMLPUBFUN const xmlChar * XMLCALL       
-                    xmlTextReaderConstName      (xmlTextReaderPtr reader);
-XMLPUBFUN const xmlChar * XMLCALL       
-                    xmlTextReaderConstNamespaceUri(xmlTextReaderPtr reader);
-XMLPUBFUN const xmlChar * XMLCALL       
-                    xmlTextReaderConstPrefix    (xmlTextReaderPtr reader);
-XMLPUBFUN const xmlChar * XMLCALL       
-                    xmlTextReaderConstXmlLang   (xmlTextReaderPtr reader);
-XMLPUBFUN const xmlChar * XMLCALL       
-                    xmlTextReaderConstString    (xmlTextReaderPtr reader,
-                                                 const xmlChar *str);
-XMLPUBFUN const xmlChar * XMLCALL       
-                    xmlTextReaderConstValue     (xmlTextReaderPtr reader);
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstBaseUri	(xmlTextReader *reader);
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstLocalName	(xmlTextReader *reader);
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstName	(xmlTextReader *reader);
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstNamespaceUri(xmlTextReader *reader);
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstPrefix	(xmlTextReader *reader);
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstXmlLang	(xmlTextReader *reader);
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstString	(xmlTextReader *reader,
+						 const xmlChar *str);
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstValue	(xmlTextReader *reader);
 
 /*
  * use the Const version of the routine for
  * better performance and simpler code
  */
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderBaseUri    (xmlTextReaderPtr reader);
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderLocalName  (xmlTextReaderPtr reader);
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderName       (xmlTextReaderPtr reader);
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderNamespaceUri(xmlTextReaderPtr reader);
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderPrefix     (xmlTextReaderPtr reader);
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderXmlLang    (xmlTextReaderPtr reader);
-XMLPUBFUN xmlChar * XMLCALL     
-                        xmlTextReaderValue      (xmlTextReaderPtr reader);
+XMLPUBFUN xmlChar *
+			xmlTextReaderBaseUri	(xmlTextReader *reader);
+XMLPUBFUN xmlChar *
+			xmlTextReaderLocalName	(xmlTextReader *reader);
+XMLPUBFUN xmlChar *
+			xmlTextReaderName	(xmlTextReader *reader);
+XMLPUBFUN xmlChar *
+			xmlTextReaderNamespaceUri(xmlTextReader *reader);
+XMLPUBFUN xmlChar *
+			xmlTextReaderPrefix	(xmlTextReader *reader);
+XMLPUBFUN xmlChar *
+			xmlTextReaderXmlLang	(xmlTextReader *reader);
+XMLPUBFUN xmlChar *
+			xmlTextReaderValue	(xmlTextReader *reader);
 
 /*
  * Methods of the XmlTextReader
  */
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderClose          (xmlTextReaderPtr reader);
-XMLPUBFUN xmlChar * XMLCALL     
-                    xmlTextReaderGetAttributeNo (xmlTextReaderPtr reader,
-                                                 int no);
-XMLPUBFUN xmlChar * XMLCALL     
-                    xmlTextReaderGetAttribute   (xmlTextReaderPtr reader,
-                                                 const xmlChar *name);
-XMLPUBFUN xmlChar * XMLCALL     
-                    xmlTextReaderGetAttributeNs (xmlTextReaderPtr reader,
-                                                 const xmlChar *localName,
-                                                 const xmlChar *namespaceURI);
-XMLPUBFUN xmlParserInputBufferPtr XMLCALL 
-                    xmlTextReaderGetRemainder   (xmlTextReaderPtr reader);
-XMLPUBFUN xmlChar * XMLCALL     
-                    xmlTextReaderLookupNamespace(xmlTextReaderPtr reader,
-                                                 const xmlChar *prefix);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderMoveToAttributeNo(xmlTextReaderPtr reader,
-                                                 int no);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderMoveToAttribute(xmlTextReaderPtr reader,
-                                                 const xmlChar *name);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderMoveToAttributeNs(xmlTextReaderPtr reader,
-                                                 const xmlChar *localName,
-                                                 const xmlChar *namespaceURI);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderMoveToFirstAttribute(xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderMoveToNextAttribute(xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderMoveToElement  (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderNormalization  (xmlTextReaderPtr reader);
-XMLPUBFUN const xmlChar * XMLCALL
-                    xmlTextReaderConstEncoding  (xmlTextReaderPtr reader);
+XMLPUBFUN int
+		    xmlTextReaderClose		(xmlTextReader *reader);
+XMLPUBFUN xmlChar *
+		    xmlTextReaderGetAttributeNo	(xmlTextReader *reader,
+						 int no);
+XMLPUBFUN xmlChar *
+		    xmlTextReaderGetAttribute	(xmlTextReader *reader,
+						 const xmlChar *name);
+XMLPUBFUN xmlChar *
+		    xmlTextReaderGetAttributeNs	(xmlTextReader *reader,
+						 const xmlChar *localName,
+						 const xmlChar *namespaceURI);
+XMLPUBFUN xmlParserInputBuffer *
+		    xmlTextReaderGetRemainder	(xmlTextReader *reader);
+XMLPUBFUN xmlChar *
+		    xmlTextReaderLookupNamespace(xmlTextReader *reader,
+						 const xmlChar *prefix);
+XMLPUBFUN int
+		    xmlTextReaderMoveToAttributeNo(xmlTextReader *reader,
+						 int no);
+XMLPUBFUN int
+		    xmlTextReaderMoveToAttribute(xmlTextReader *reader,
+						 const xmlChar *name);
+XMLPUBFUN int
+		    xmlTextReaderMoveToAttributeNs(xmlTextReader *reader,
+						 const xmlChar *localName,
+						 const xmlChar *namespaceURI);
+XMLPUBFUN int
+		    xmlTextReaderMoveToFirstAttribute(xmlTextReader *reader);
+XMLPUBFUN int
+		    xmlTextReaderMoveToNextAttribute(xmlTextReader *reader);
+XMLPUBFUN int
+		    xmlTextReaderMoveToElement	(xmlTextReader *reader);
+XMLPUBFUN int
+		    xmlTextReaderNormalization	(xmlTextReader *reader);
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstEncoding  (xmlTextReader *reader);
 
 /*
  * Extensions
  */
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderSetParserProp  (xmlTextReaderPtr reader,
-                                                 int prop,
-                                                 int value);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderGetParserProp  (xmlTextReaderPtr reader,
-                                                 int prop);
-XMLPUBFUN xmlNodePtr XMLCALL    
-                    xmlTextReaderCurrentNode    (xmlTextReaderPtr reader);
+XMLPUBFUN int
+		    xmlTextReaderSetParserProp	(xmlTextReader *reader,
+						 int prop,
+						 int value);
+XMLPUBFUN int
+		    xmlTextReaderGetParserProp	(xmlTextReader *reader,
+						 int prop);
+XMLPUBFUN xmlNode *
+		    xmlTextReaderCurrentNode	(xmlTextReader *reader);
 
-XMLPUBFUN int XMLCALL
-            xmlTextReaderGetParserLineNumber(xmlTextReaderPtr reader);
+XMLPUBFUN int
+            xmlTextReaderGetParserLineNumber(xmlTextReader *reader);
 
-XMLPUBFUN int XMLCALL
-            xmlTextReaderGetParserColumnNumber(xmlTextReaderPtr reader);
+XMLPUBFUN int
+            xmlTextReaderGetParserColumnNumber(xmlTextReader *reader);
 
-XMLPUBFUN xmlNodePtr XMLCALL    
-                    xmlTextReaderPreserve       (xmlTextReaderPtr reader);
+XMLPUBFUN xmlNode *
+		    xmlTextReaderPreserve	(xmlTextReader *reader);
 #ifdef LIBXML_PATTERN_ENABLED
-XMLPUBFUN int XMLCALL   
-                    xmlTextReaderPreservePattern(xmlTextReaderPtr reader,
-                                                 const xmlChar *pattern,
-                                                 const xmlChar **namespaces);
+XMLPUBFUN int
+		    xmlTextReaderPreservePattern(xmlTextReader *reader,
+						 const xmlChar *pattern,
+						 const xmlChar **namespaces);
 #endif /* LIBXML_PATTERN_ENABLED */
-XMLPUBFUN xmlDocPtr XMLCALL     
-                    xmlTextReaderCurrentDoc     (xmlTextReaderPtr reader);
-XMLPUBFUN xmlNodePtr XMLCALL    
-                    xmlTextReaderExpand         (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderNext           (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL
-                    xmlTextReaderNextSibling    (xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderIsValid        (xmlTextReaderPtr reader);
-#ifdef LIBXML_SCHEMAS_ENABLED
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderRelaxNGValidate(xmlTextReaderPtr reader,
-                                                 const char *rng);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderRelaxNGSetSchema(xmlTextReaderPtr reader,
-                                                 xmlRelaxNGPtr schema);
-XMLPUBFUN int XMLCALL
-                    xmlTextReaderSchemaValidate (xmlTextReaderPtr reader,
-                                                 const char *xsd);
-XMLPUBFUN int XMLCALL
-                    xmlTextReaderSchemaValidateCtxt(xmlTextReaderPtr reader,
-                                                 xmlSchemaValidCtxtPtr ctxt,
-                                                 int options);
-XMLPUBFUN int XMLCALL           
-                    xmlTextReaderSetSchema      (xmlTextReaderPtr reader,
-                                                 xmlSchemaPtr schema);
+XMLPUBFUN xmlDoc *
+		    xmlTextReaderCurrentDoc	(xmlTextReader *reader);
+XMLPUBFUN xmlNode *
+		    xmlTextReaderExpand		(xmlTextReader *reader);
+XMLPUBFUN int
+		    xmlTextReaderNext		(xmlTextReader *reader);
+XMLPUBFUN int
+		    xmlTextReaderNextSibling	(xmlTextReader *reader);
+XMLPUBFUN int
+		    xmlTextReaderIsValid	(xmlTextReader *reader);
+#ifdef LIBXML_RELAXNG_ENABLED
+XMLPUBFUN int
+		    xmlTextReaderRelaxNGValidate(xmlTextReader *reader,
+						 const char *rng);
+XMLPUBFUN int
+		    xmlTextReaderRelaxNGValidateCtxt(xmlTextReader *reader,
+						 xmlRelaxNGValidCtxt *ctxt,
+						 int options);
+
+XMLPUBFUN int
+		    xmlTextReaderRelaxNGSetSchema(xmlTextReader *reader,
+						 xmlRelaxNG *schema);
 #endif
-XMLPUBFUN const xmlChar * XMLCALL
-                    xmlTextReaderConstXmlVersion(xmlTextReaderPtr reader);
-XMLPUBFUN int XMLCALL
-                    xmlTextReaderStandalone     (xmlTextReaderPtr reader);
+#ifdef LIBXML_SCHEMAS_ENABLED
+XMLPUBFUN int
+		    xmlTextReaderSchemaValidate	(xmlTextReader *reader,
+						 const char *xsd);
+XMLPUBFUN int
+		    xmlTextReaderSchemaValidateCtxt(xmlTextReader *reader,
+						 xmlSchemaValidCtxt *ctxt,
+						 int options);
+XMLPUBFUN int
+		    xmlTextReaderSetSchema	(xmlTextReader *reader,
+						 xmlSchema *schema);
+#endif
+XMLPUBFUN const xmlChar *
+		    xmlTextReaderConstXmlVersion(xmlTextReader *reader);
+XMLPUBFUN int
+		    xmlTextReaderStandalone     (xmlTextReader *reader);
 
 
 /*
  * Index lookup
  */
-XMLPUBFUN long XMLCALL
-                xmlTextReaderByteConsumed       (xmlTextReaderPtr reader);
+XMLPUBFUN long
+		xmlTextReaderByteConsumed	(xmlTextReader *reader);
 
 /*
  * New more complete APIs for simpler creation and reuse of readers
  */
-XMLPUBFUN xmlTextReaderPtr XMLCALL
-                xmlReaderWalker         (xmlDocPtr doc);
-XMLPUBFUN xmlTextReaderPtr XMLCALL
-                xmlReaderForDoc         (const xmlChar * cur,
-                                         const char *URL,
-                                         const char *encoding,
-                                         int options);
-XMLPUBFUN xmlTextReaderPtr XMLCALL
-                xmlReaderForFile        (const char *filename,
-                                         const char *encoding,
-                                         int options);
-XMLPUBFUN xmlTextReaderPtr XMLCALL
-                xmlReaderForMemory      (const char *buffer,
-                                         int size,
-                                         const char *URL,
-                                         const char *encoding,
-                                         int options);
-#ifdef HAVE_UNISTD_H
-XMLPUBFUN xmlTextReaderPtr XMLCALL
-                xmlReaderForFd          (int fd,
-                                         const char *URL,
-                                         const char *encoding,
-                                         int options);
-#endif /* HAVE_UNISTD_H */
-XMLPUBFUN xmlTextReaderPtr XMLCALL
-                xmlReaderForIO          (xmlInputReadCallback ioread,
-                                         xmlInputCloseCallback ioclose,
-                                         void *ioctx,
-                                         const char *URL,
-                                         const char *encoding,
-                                         int options);
+XMLPUBFUN xmlTextReader *
+		xmlReaderWalker		(xmlDoc *doc);
+XMLPUBFUN xmlTextReader *
+		xmlReaderForDoc		(const xmlChar * cur,
+					 const char *URL,
+					 const char *encoding,
+					 int options);
+XMLPUBFUN xmlTextReader *
+		xmlReaderForFile	(const char *filename,
+					 const char *encoding,
+					 int options);
+XMLPUBFUN xmlTextReader *
+		xmlReaderForMemory	(const char *buffer,
+					 int size,
+					 const char *URL,
+					 const char *encoding,
+					 int options);
+XMLPUBFUN xmlTextReader *
+		xmlReaderForFd		(int fd,
+					 const char *URL,
+					 const char *encoding,
+					 int options);
+XMLPUBFUN xmlTextReader *
+		xmlReaderForIO		(xmlInputReadCallback ioread,
+					 xmlInputCloseCallback ioclose,
+					 void *ioctx,
+					 const char *URL,
+					 const char *encoding,
+					 int options);
 
-XMLPUBFUN int XMLCALL
-                xmlReaderNewWalker      (xmlTextReaderPtr reader,
-                                         xmlDocPtr doc);
-XMLPUBFUN int XMLCALL
-                xmlReaderNewDoc         (xmlTextReaderPtr reader,
-                                         const xmlChar * cur,
-                                         const char *URL,
-                                         const char *encoding,
-                                         int options);
-XMLPUBFUN int XMLCALL
-                xmlReaderNewFile        (xmlTextReaderPtr reader,
-                                         const char *filename,
-                                         const char *encoding,
-                                         int options);
-XMLPUBFUN int XMLCALL
-                xmlReaderNewMemory      (xmlTextReaderPtr reader,
-                                         const char *buffer,
-                                         int size,
-                                         const char *URL,
-                                         const char *encoding,
-                                         int options);
-#ifdef HAVE_UNISTD_H
-XMLPUBFUN int XMLCALL
-                xmlReaderNewFd          (xmlTextReaderPtr reader,
-                                         int fd,
-                                         const char *URL,
-                                         const char *encoding,
-                                         int options);
-#endif /* HAVE_UNISTD_H */
-XMLPUBFUN int XMLCALL
-                xmlReaderNewIO          (xmlTextReaderPtr reader,
-                                         xmlInputReadCallback ioread,
-                                         xmlInputCloseCallback ioclose,
-                                         void *ioctx,
-                                         const char *URL,
-                                         const char *encoding,
-                                         int options);
+XMLPUBFUN int
+		xmlReaderNewWalker	(xmlTextReader *reader,
+					 xmlDoc *doc);
+XMLPUBFUN int
+		xmlReaderNewDoc		(xmlTextReader *reader,
+					 const xmlChar * cur,
+					 const char *URL,
+					 const char *encoding,
+					 int options);
+XMLPUBFUN int
+		xmlReaderNewFile	(xmlTextReader *reader,
+					 const char *filename,
+					 const char *encoding,
+					 int options);
+XMLPUBFUN int
+		xmlReaderNewMemory	(xmlTextReader *reader,
+					 const char *buffer,
+					 int size,
+					 const char *URL,
+					 const char *encoding,
+					 int options);
+XMLPUBFUN int
+		xmlReaderNewFd		(xmlTextReader *reader,
+					 int fd,
+					 const char *URL,
+					 const char *encoding,
+					 int options);
+XMLPUBFUN int
+		xmlReaderNewIO		(xmlTextReader *reader,
+					 xmlInputReadCallback ioread,
+					 xmlInputCloseCallback ioclose,
+					 void *ioctx,
+					 const char *URL,
+					 const char *encoding,
+					 int options);
 /*
  * Error handling extensions
  */
 typedef void *  xmlTextReaderLocatorPtr;
-typedef void   (XMLCALL *xmlTextReaderErrorFunc)        (void *arg, 
-                                                 const char *msg,
-                                                 xmlParserSeverities severity,
-                                                 xmlTextReaderLocatorPtr locator);
-XMLPUBFUN int XMLCALL             
-                    xmlTextReaderLocatorLineNumber(xmlTextReaderLocatorPtr locator);
-/*int             xmlTextReaderLocatorLinePosition(xmlTextReaderLocatorPtr locator);*/
-XMLPUBFUN xmlChar * XMLCALL       
-                    xmlTextReaderLocatorBaseURI (xmlTextReaderLocatorPtr locator);
-XMLPUBFUN void XMLCALL            
-                    xmlTextReaderSetErrorHandler(xmlTextReaderPtr reader, 
-                                                 xmlTextReaderErrorFunc f, 
-                                                 void *arg);
-XMLPUBFUN void XMLCALL
-                    xmlTextReaderSetStructuredErrorHandler(xmlTextReaderPtr reader,
-                                                           xmlStructuredErrorFunc f,
-                                                           void *arg);
-XMLPUBFUN void XMLCALL            
-                    xmlTextReaderGetErrorHandler(xmlTextReaderPtr reader, 
-                                                 xmlTextReaderErrorFunc *f, 
-                                                 void **arg);
+
+/**
+ * Signature of an error callback from a reader parser
+ *
+ * @param arg  the user argument
+ * @param msg  the message
+ * @param severity  the severity of the error
+ * @param locator  a locator indicating where the error occurred
+ */
+typedef void (*xmlTextReaderErrorFunc)(void *arg,
+					       const char *msg,
+					       xmlParserSeverities severity,
+					       xmlTextReaderLocatorPtr locator);
+XMLPUBFUN int
+	    xmlTextReaderLocatorLineNumber(xmlTextReaderLocatorPtr locator);
+XMLPUBFUN xmlChar *
+	    xmlTextReaderLocatorBaseURI (xmlTextReaderLocatorPtr locator);
+XMLPUBFUN void
+	    xmlTextReaderSetErrorHandler(xmlTextReader *reader,
+					 xmlTextReaderErrorFunc f,
+					 void *arg);
+XMLPUBFUN void
+	    xmlTextReaderSetStructuredErrorHandler(xmlTextReader *reader,
+						   xmlStructuredErrorFunc f,
+						   void *arg);
+XMLPUBFUN void
+	    xmlTextReaderGetErrorHandler(xmlTextReader *reader,
+					 xmlTextReaderErrorFunc *f,
+					 void **arg);
+
+XMLPUBFUN void
+	    xmlTextReaderSetResourceLoader(xmlTextReader *reader,
+					   xmlResourceLoader loader,
+					   void *data);
+
+#endif /* LIBXML_READER_ENABLED */
 
 #ifdef __cplusplus
 }
 #endif
-
-#endif /* LIBXML_READER_ENABLED */
 
 #endif /* __XML_XMLREADER_H__ */
 

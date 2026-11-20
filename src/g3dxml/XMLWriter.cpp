@@ -1,7 +1,7 @@
 #include <g3dxml/XMLWriter.h>
 #include <g3dxml/XMLFeatureClassWriter.h>
 #include <g3dxml/XMLLayerWriter.h>
-#include <libxml/xmlreader.h>
+#include "Win32PathHelper.h"
 #include "XMLFeatureRelationWriter.h"
 
 using namespace g3dxml;
@@ -309,10 +309,10 @@ std::string XMLWriter::SchemaLocation(SchemaVersion v) const {
 
 void XMLWriter::OpenXMLFileForOutput(const std::string& xmlFilePath, std::ofstream& xmlFile) {
 #if defined(_WIN32)
-	wchar_t* wPath = __xmlIOWin32UTF8ToWChar(xmlFilePath.c_str());
+	wchar_t* wPath = Win32UTF8ToWChar(xmlFilePath.c_str());
 	if (wPath != NULL) {
 		xmlFile.open(wPath);
-		xmlFree(wPath);
+		std::free(wPath);
 	} else {
 		xmlFile.open(xmlFilePath);
 	}
