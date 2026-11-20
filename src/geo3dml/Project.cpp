@@ -8,16 +8,6 @@ Project::Project() {
 }
 
 Project::~Project() {
-	std::vector<Model*>::const_iterator citor = models_.cbegin();
-	while (citor != models_.cend()) {
-		delete *citor;
-		citor++;
-	}
-	std::vector<Map*>::const_iterator mapItor = maps_.cbegin();
-	while (mapItor != maps_.cend()) {
-		delete *mapItor;
-		mapItor++;
-	}
 }
 
 void Project::SetName(const std::string& name) {
@@ -39,15 +29,14 @@ const ProjectMetadata& Project::GetMetadata() const {
 void Project::AddModel(Model* model) {
 	if (model == NULL)
 		return;
-	std::vector<Model*>::const_iterator citor = models_.cbegin();
-	while (citor != models_.cend()) {
-		if (*citor == model)
+	for (const auto& existing : models_) {
+		if (existing.get() == model)
 			return;
-		citor++;
 	}
+	std::unique_ptr<Model> owned(model);
 	std::string pId = GetID();
 	model->SetParentProject(pId);
-	models_.push_back(model);
+	models_.push_back(std::move(owned));
 }
 
 int Project::GetModelCount() const {
@@ -55,32 +44,28 @@ int Project::GetModelCount() const {
 }
 
 Model* Project::GetModelAt(int i) const {
-	return models_.at(i);
+	if (i < 0 || i >= static_cast<int>(models_.size())) {
+		return nullptr;
+	}
+	return models_[i].get();
 }
 
 FeatureClass* Project::FindFeatureClass(const std::string& id) const {
-	std::vector<Model*>::const_iterator citor = models_.cbegin();
-	while (citor != models_.cend()) {
-		FeatureClass* featureClass = (*citor)->GetFeatureClass(id);
+	for (const auto& model : models_) {
+		FeatureClass* featureClass = model->GetFeatureClass(id);
 		if (featureClass != NULL) {
 			return featureClass;
 		}
-		citor++;
 	}
 	return NULL;
 }
 
 Model* Project::RemoveModelAt(int i) {
-	std::vector<Model*>::const_iterator citor = models_.cbegin();
-	while (citor != models_.cend() && i > 0) {
-		++citor;
-		--i;
+	if (i < 0 || i >= static_cast<int>(models_.size())) {
+		return nullptr;
 	}
-	Model* model = NULL;
-	if (citor != models_.end()) {
-		model = *citor;
-		models_.erase(citor);
-	}
+	Model* model = models_[i].release();
+	models_.erase(models_.begin() + i);
 	return model;
 }
 
@@ -99,15 +84,14 @@ Box3D Project::GetMinimumBoundingRectangle() const {
 void Project::AddMap(Map* map) {
 	if (map == NULL)
 		return;
-	std::vector<Map*>::const_iterator citor = maps_.cbegin();
-	while (citor != maps_.cend()) {
-		if (*citor == map)
+	for (const auto& existing : maps_) {
+		if (existing.get() == map)
 			return;
-		citor++;
 	}
+	std::unique_ptr<Map> owned(map);
 	std::string pId = GetID();
 	map->SetParentProject(pId);
-	maps_.push_back(map);
+	maps_.push_back(std::move(owned));
 }
 
 int Project::GetMapCount() const {
@@ -115,35 +99,31 @@ int Project::GetMapCount() const {
 }
 
 Map* Project::GetMapAt(int i) const {
-	return maps_.at(i);
+	if (i < 0 || i >= static_cast<int>(maps_.size())) {
+		return nullptr;
+	}
+	return maps_[i].get();
 }
 
 Map* Project::RemoveMapAt(int i) {
-	std::vector<Map*>::const_iterator citor = maps_.cbegin();
-	while (citor != maps_.cend() && i > 0) {
-		++citor;
-		--i;
+	if (i < 0 || i >= static_cast<int>(maps_.size())) {
+		return nullptr;
 	}
-	Map* map = NULL;
-	if (citor != maps_.end()) {
-		map = *citor;
-		maps_.erase(citor);
-	}
+	Map* map = maps_[i].release();
+	maps_.erase(maps_.begin() + i);
 	return map;
 }
 
 void Project::BindFeatureClassesToLayers(ObjectFactory* g3dFactory) {
-	std::vector<Map*>::const_iterator mapItor = maps_.cbegin();
-	while (mapItor != maps_.cend()) {
-		int numberOfLayers = (*mapItor)->GetLayerCount();
+	for (const auto& map : maps_) {
+		int numberOfLayers = map->GetLayerCount();
 		for (int i = 0; i < numberOfLayers; ++i) {
-			geo3dml::Layer* layer = (*mapItor)->GetLayerAt(i);
+			geo3dml::Layer* layer = map->GetLayerAt(i);
 			if (layer->GetBindingFeatureClass() == NULL) {
 				FeatureClass* fc = FindFeatureClass(layer->GetBindingFeatureClassID());
 				layer->BindFeatureClass(fc);
 				layer->RebuildActorsFromFeaturesByStyle(0, g3dFactory);
 			}
 		}
-		++mapItor;
 	}
 }

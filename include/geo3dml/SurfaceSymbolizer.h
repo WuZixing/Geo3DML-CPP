@@ -3,6 +3,7 @@
 
 #include "PointSymbolizer.h"
 #include "LineSymbolizer.h"
+#include <memory>
 
 namespace geo3dml {
 
@@ -10,6 +11,9 @@ namespace geo3dml {
 	public:
 		SurfaceSymbolizer();
 		virtual ~SurfaceSymbolizer();
+
+		SurfaceSymbolizer(const SurfaceSymbolizer&) = delete;
+		SurfaceSymbolizer& operator=(const SurfaceSymbolizer&) = delete;
 
 		///@name 实现父类定义的接口。
 		///@{
@@ -53,7 +57,7 @@ namespace geo3dml {
 	private:
 		bool isBackRenderEnabled_, isVertexRenderEnabled_, isFrameRenderEnabled_;
 		PBRMaterial frontMaterial_, backMaterial_;
-		PointSymbolizer* vertexSymbolizer_;
-		LineSymbolizer* frameSymbolizer_;
+		std::unique_ptr<PointSymbolizer> vertexSymbolizer_;
+		std::unique_ptr<LineSymbolizer> frameSymbolizer_;
 	};
 }

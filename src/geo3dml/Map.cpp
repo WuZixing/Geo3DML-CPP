@@ -7,11 +7,6 @@ Map::Map() {
 }
 
 Map::~Map() {
-	std::vector<Layer*>::const_iterator layerItor = layers_.cbegin();
-	while (layerItor != layers_.cend()) {
-		delete *layerItor;
-		++layerItor;
-	}
 }
 
 void Map::SetName(const std::string& name) {
@@ -39,15 +34,17 @@ std::string Map::GetParentProject() const {
 }
 
 void Map::AddLayer(Layer* layer) {
-	std::vector<Layer*>::const_iterator citor = layers_.cbegin();
-	while (citor != layers_.cend()) {
-		if (*citor == layer) {
+	if (layer == nullptr) {
+		return;
+	}
+	for (const auto& existing : layers_) {
+		if (existing.get() == layer) {
 			return;
 		}
-		++citor;
 	}
+	std::unique_ptr<Layer> owned(layer);
 	layer->SetParentMap(GetID());
-	layers_.push_back(layer);
+	layers_.push_back(std::move(owned));
 }
 
 int Map::GetLayerCount() const {
@@ -55,7 +52,10 @@ int Map::GetLayerCount() const {
 }
 
 Layer* Map::GetLayerAt(int i) const {
-	return layers_.at(i);
+	if (i < 0 || i >= static_cast<int>(layers_.size())) {
+		return nullptr;
+	}
+	return layers_[i].get();
 }
 
 Box3D Map::GetMinimumBoundingRectangle() const {

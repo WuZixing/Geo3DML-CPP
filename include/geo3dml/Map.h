@@ -2,6 +2,7 @@
 
 #include "Geo3DML.h"
 #include "Layer.h"
+#include <memory>
 #include <vector>
 
 namespace geo3dml {
@@ -10,6 +11,9 @@ namespace geo3dml {
 	public:
 		Map();
 		virtual ~Map();
+
+		Map(const Map&) = delete;
+		Map& operator=(const Map&) = delete;
 
 		//@{
 		void SetName(const std::string& name);
@@ -39,6 +43,6 @@ namespace geo3dml {
 		std::string name_;
 		std::string description_;
 		std::string parentProjectId_;
-		std::vector<Layer*> layers_;
+		std::vector<std::unique_ptr<Layer>> layers_;
 	};
 }

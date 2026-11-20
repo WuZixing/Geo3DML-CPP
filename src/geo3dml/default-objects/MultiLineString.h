@@ -3,6 +3,7 @@
 
 #include <geo3dml/MultiLineString.h>
 #include "LineString.h"
+#include <memory>
 
 namespace geo3dml {
     namespace geometry {
@@ -26,7 +27,7 @@ namespace geo3dml {
 			///@}
 
 		private:
-			std::vector<geometry::LineString> lines_;
+			std::vector<std::unique_ptr<geometry::LineString>> lines_;
         };
     }
 }

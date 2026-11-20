@@ -4,6 +4,7 @@
 #include "FeatureClass.h"
 #include "FeatureRelation.h"
 #include "ModelMetadata.h"
+#include <memory>
 
 namespace geo3dml {
 
@@ -22,6 +23,9 @@ namespace geo3dml {
 	public:
 		Model();
 		virtual ~Model();
+
+		Model(const Model&) = delete;
+		Model& operator=(const Model&) = delete;
 
 		///@{
 		void SetName(const std::string& name);
@@ -88,8 +92,8 @@ namespace geo3dml {
 	private:
 		std::string name_;
 		ModelType type_;
-		std::vector<FeatureClass*> featureClasses_;
-		std::vector<FeatureRelation*> featureRelations_;
+		std::vector<std::unique_ptr<FeatureClass>> featureClasses_;
+		std::vector<std::unique_ptr<FeatureRelation>> featureRelations_;
 		ModelMetadata metadata_;
 		std::string parentProjectId_;
 	};

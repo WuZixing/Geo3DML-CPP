@@ -42,25 +42,40 @@ int MultiTIN::AddTIN(const geo3dml::TIN* tin) {
     vtkIdType vertices[3] = {-1, -1, -1};
     for (int n = 0; n < triangleNumber; ++n) {
         tin->GetTriangleAt(n, v1, v2, v3);
+        if (v1 < 0 || v1 >= static_cast<int>(tinVertices->size())
+            || v2 < 0 || v2 >= static_cast<int>(tinVertices->size())
+            || v3 < 0 || v3 >= static_cast<int>(tinVertices->size())) {
+            continue;
+        }
         vertices[0] = tinVertices->at(v1);
         vertices[1] = tinVertices->at(v2);
         vertices[2] = tinVertices->at(v3);
         vtkIdType triangleIndex = polyData_->InsertNextCell(VTK_TRIANGLE, 3, vertices);
         tinTriangles->push_back(Triangle(v1, v2, v3));
     }
-    return tinVertices_.size() - 1;
+    return static_cast<int>(tinVertices_.size()) - 1;
 }
 
 int MultiTIN::GetTINCount() const {
-    return tinVertices_.size();
+    return static_cast<int>(tinVertices_.size());
 }
 
 int MultiTIN::GetVertexCountOfTIN(int tinIndex) const {
-    return tinVertices_[tinIndex].size();
+    if (tinIndex < 0 || tinIndex >= static_cast<int>(tinVertices_.size())) {
+        return 0;
+    }
+    return static_cast<int>(tinVertices_[tinIndex].size());
 }
 
 void MultiTIN::GetVertexOfTIN(int tinIndex, int vertexIndex, double& x, double& y, double& z) const {
-    vtkIdType ptIndex = tinVertices_[tinIndex][vertexIndex];
+    if (tinIndex < 0 || tinIndex >= static_cast<int>(tinVertices_.size())) {
+        return;
+    }
+    const auto& vertices = tinVertices_[tinIndex];
+    if (vertexIndex < 0 || vertexIndex >= static_cast<int>(vertices.size())) {
+        return;
+    }
+    vtkIdType ptIndex = vertices[vertexIndex];
     double coords[3] = {0, 0, 0};
     polyData_->GetPoints()->GetPoint(ptIndex, coords);
     x = coords[0];
@@ -69,11 +84,21 @@ void MultiTIN::GetVertexOfTIN(int tinIndex, int vertexIndex, double& x, double& 
 }
 
 int MultiTIN::GetTriangleCountOfTIN(int tinIndex) const {
-    return tinTriangles_[tinIndex].size();
+    if (tinIndex < 0 || tinIndex >= static_cast<int>(tinTriangles_.size())) {
+        return 0;
+    }
+    return static_cast<int>(tinTriangles_[tinIndex].size());
 }
 
 void MultiTIN::GetTriangleOfTIN(int tinIndex, int triangleIndex, int& v1, int& v2, int& v3) const {
-    const Triangle& triangle = tinTriangles_[tinIndex][triangleIndex];
+    if (tinIndex < 0 || tinIndex >= static_cast<int>(tinTriangles_.size())) {
+        return;
+    }
+    const auto& triangles = tinTriangles_[tinIndex];
+    if (triangleIndex < 0 || triangleIndex >= static_cast<int>(triangles.size())) {
+        return;
+    }
+    const Triangle& triangle = triangles[triangleIndex];
     v1 = triangle.v1;
     v2 = triangle.v2;
     v3 = triangle.v3;

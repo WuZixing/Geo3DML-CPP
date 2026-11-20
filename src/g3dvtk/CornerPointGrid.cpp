@@ -20,6 +20,9 @@ bool CornerPointGrid::Init(int dimI, int dimJ, int dimK) {
 	if (pillars_ != NULL) {
 		return false;
 	}
+	if (dimI < 1 || dimJ < 1 || dimK < 1) {
+		return false;
+	}
 	int numberOfPillars = (dimI + 1) * (dimJ + 1);
 	int numberOfPoints = (dimI + 1) * (dimJ + 1) * (dimK + 1);
 	pillars_ = vtkSmartPointer<vtkPolyData>::New();
@@ -44,6 +47,12 @@ void CornerPointGrid::GetDimensions(int& i, int& j, int& k) const {
 }
 
 void CornerPointGrid::InnerGetDimensions(int& i, int& j, int& k) const {
+	i = 0;
+	j = 0;
+	k = 0;
+	if (cells_ == nullptr) {
+		return;
+	}
 	int dims[3] = { 0 };
 	cells_->GetCellDims(dims);
 	i = dims[0];
@@ -52,6 +61,9 @@ void CornerPointGrid::InnerGetDimensions(int& i, int& j, int& k) const {
 }
 
 void CornerPointGrid::AddNextPillar(double headPos[3], double tailPos[3]) {
+	if (pillars_ == nullptr) {
+		return;
+	}
 	vtkPoints* pts = pillars_->GetPoints();
 	vtkIdType headId = pts->InsertNextPoint(headPos);
 	vtkIdType tailId = pts->InsertNextPoint(tailPos);
@@ -69,8 +81,14 @@ void CornerPointGrid::AddNextCell(
 	double topBackLeft[3], double topBackRight[3],
 	bool beValid
 ) {
+	if (cells_ == nullptr) {
+		return;
+	}
 	int dimI = 0, dimJ = 0, dimK = 0;
 	InnerGetDimensions(dimI, dimJ, dimK);
+	if (i < 0 || i >= dimI || j < 0 || j >= dimJ || k < 0 || k >= dimK) {
+		return;
+	}
 	int numberOfPointsInLayer = (dimJ + 1) * (dimI + 1);
 	int numberOfPointsInRow = dimI + 1;
 	int baseIndex = k * numberOfPointsInLayer + j * numberOfPointsInRow + i;
@@ -136,6 +154,9 @@ void CornerPointGrid::AddNextCell(
 }
 
 void CornerPointGrid::SetCellValidation(int i, int j, int k, bool isValid) {
+	if (cells_ == nullptr) {
+		return;
+	}
 	InnerSetCellValidation(i, j, k, isValid);
 	cells_->Modified();
 }
@@ -143,6 +164,9 @@ void CornerPointGrid::SetCellValidation(int i, int j, int k, bool isValid) {
 void CornerPointGrid::InnerSetCellValidation(int i, int j, int k, bool isValid) {
 	int dimI = 0, dimJ = 0, dimK = 0;
 	InnerGetDimensions(dimI, dimJ, dimK);
+	if (i < 0 || i >= dimI || j < 0 || j >= dimJ || k < 0 || k >= dimK) {
+		return;
+	}
 	if (isValid) {
 		cells_->UnBlankCell(k * dimJ * dimI + j * dimI + i);
 	} else {
@@ -156,8 +180,14 @@ void CornerPointGrid::GetCellAt(int i, int j, int k,
 	double topFrontLeft[3], double topFrontRight[3],
 	double topBackLeft[3], double topBackRight[3],
 	bool& isValid) const {
+	if (cells_ == nullptr) {
+		return;
+	}
 	int dimI = 0, dimJ = 0, dimK = 0;
 	InnerGetDimensions(dimI, dimJ, dimK);
+	if (i < 0 || i >= dimI || j < 0 || j >= dimJ || k < 0 || k >= dimK) {
+		return;
+	}
 	int numberOfPointsInLayer = (dimJ + 1) * (dimI + 1);
 	int numberOfPointsInRow = dimI + 1;
 	int baseIndex = k * numberOfPointsInLayer + j * numberOfPointsInRow + i;
@@ -184,10 +214,25 @@ void CornerPointGrid::GetCellAt(int i, int j, int k,
 }
 
 void CornerPointGrid::GetPillarAt(int i, int j, double headPos[3], double tailPos[3]) const {
+	if (pillars_ == nullptr) {
+		return;
+	}
 	int dimI = 0, dimJ = 0, dimK = 0;
 	InnerGetDimensions(dimI, dimJ, dimK);
+	if (i < 0 || i > dimI || j < 0 || j > dimJ) {
+		return;
+	}
 	int index = j * (dimI + 1) + i;
+	if (index >= pillars_->GetNumberOfCells()) {
+		return;
+	}
+	if (pillars_->NeedToBuildCells()) {
+		pillars_->BuildCells();
+	}
 	vtkCell* cell = pillars_->GetCell(index);
+	if (cell == nullptr || cell->GetNumberOfPoints() < 2) {
+		return;
+	}
 	vtkIdType pt0 = cell->GetPointId(0);
 	vtkIdType pt1 = cell->GetPointId(1);
 	pillars_->GetPoint(pt0, headPos);

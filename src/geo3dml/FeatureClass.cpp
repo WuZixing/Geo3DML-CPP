@@ -8,11 +8,6 @@ FeatureClass::FeatureClass() {
 }
 
 FeatureClass::~FeatureClass() {
-	std::vector<Feature*>::const_iterator citor = features_.cbegin();
-	while (citor != features_.cend()) {
-		delete *citor;
-		citor++;
-	}
 }
 
 FeatureClass& FeatureClass::SetName(const std::string& name) {
@@ -27,14 +22,13 @@ std::string FeatureClass::GetName() const {
 FeatureClass& FeatureClass::AddFeature(Feature* f) {
 	if (f == NULL)
 		return *this;
-	std::vector<Feature*>::const_iterator citor = features_.cbegin();
-	while (citor != features_.cend()) {
-		if (*citor == f)
+	for (const auto& existing : features_) {
+		if (existing.get() == f)
 			return *this;
-		citor++;
 	}
-	features_.push_back(f);
+	std::unique_ptr<Feature> owned(f);
 	f->SetParentFeatureClass(GetID());
+	features_.push_back(std::move(owned));
 	return *this;
 }
 
@@ -43,16 +37,17 @@ int FeatureClass::GetFeatureCount() const {
 }
 
 Feature* FeatureClass::GetFeatureAt(int i) const {
-	return features_.at(i);
+	if (i < 0 || i >= static_cast<int>(features_.size())) {
+		return nullptr;
+	}
+	return features_[i].get();
 }
 
 Feature* FeatureClass::GetFeature(const std::string& id) const {
-	std::vector<Feature*>::const_iterator citor = features_.cbegin();
-	while (citor != features_.cend()) {
-		if ((*citor)->GetID() == id) {
-			return *citor;
+	for (const auto& feature : features_) {
+		if (feature->GetID() == id) {
+			return feature.get();
 		}
-		citor++;
 	}
 	return NULL;
 }

@@ -10,19 +10,13 @@ MultiTIN::MultiTIN() {
 }
 
 MultiTIN::~MultiTIN() {
-    for (auto tin : tins_) {
-        delete tin;
-    }
 }
 
 int MultiTIN::AddTIN(const geo3dml::TIN* tin) {
     if (tin == nullptr) {
         return -1;
     }
-    geometry::TIN* copy = new geometry::TIN();
-    if (copy == nullptr) {
-        return -1;
-    }
+    std::unique_ptr<geometry::TIN> copy = std::make_unique<geometry::TIN>();
     {
         double x = 0, y = 0, z = 0;
         int vertexNumber = tin->GetVertexCount();
@@ -39,16 +33,16 @@ int MultiTIN::AddTIN(const geo3dml::TIN* tin) {
             copy->AppendTriangle(v1, v2, v3);
         }
     }
-    tins_.push_back(copy);
-    return tins_.size() - 1;
+    tins_.push_back(std::move(copy));
+    return static_cast<int>(tins_.size()) - 1;
 }
 
 int MultiTIN::GetTINCount() const {
-    return tins_.size();
+    return static_cast<int>(tins_.size());
 }
 
 int MultiTIN::GetVertexCountOfTIN(int tinIndex) const {
-    if (tinIndex >= 0 && tinIndex < tins_.size()) {
+    if (tinIndex >= 0 && tinIndex < static_cast<int>(tins_.size())) {
         return tins_[tinIndex]->GetVertexCount();
     } else {
         return 0;
@@ -56,11 +50,14 @@ int MultiTIN::GetVertexCountOfTIN(int tinIndex) const {
 }
 
 void MultiTIN::GetVertexOfTIN(int tinIndex, int vertexIndex, double& x, double& y, double& z) const {
+    if (tinIndex < 0 || tinIndex >= static_cast<int>(tins_.size())) {
+        return;
+    }
     tins_[tinIndex]->GetVertexAt(vertexIndex, x, y, z);
 }
 
 int MultiTIN::GetTriangleCountOfTIN(int tinIndex) const {
-    if (tinIndex >= 0 && tinIndex < tins_.size()) {
+    if (tinIndex >= 0 && tinIndex < static_cast<int>(tins_.size())) {
         return tins_[tinIndex]->GetTriangleCount();
     } else {
         return 0;
@@ -68,13 +65,16 @@ int MultiTIN::GetTriangleCountOfTIN(int tinIndex) const {
 }
 
 void MultiTIN::GetTriangleOfTIN(int tinIndex, int triangleIndex, int& v1, int& v2, int& v3) const {
+    if (tinIndex < 0 || tinIndex >= static_cast<int>(tins_.size())) {
+        return;
+    }
     tins_[tinIndex]->GetTriangleAt(triangleIndex, v1, v2, v3);
 }
 
 geo3dml::Box3D MultiTIN::GetMinimumBoundingRectangle() const {
     geo3dml::Box3D box;
-    for (auto citor = tins_.cbegin(); citor != tins_.cend(); ++citor) {
-        box.UnionWith((*citor)->GetMinimumBoundingRectangle());
+    for (const auto& tin : tins_) {
+        box.UnionWith(tin->GetMinimumBoundingRectangle());
     }
     return box;
 }

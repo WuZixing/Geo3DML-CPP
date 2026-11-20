@@ -2,6 +2,7 @@
 
 #include <string>
 #include <map>
+#include <memory>
 
 namespace g3dvtk {
 
@@ -11,6 +12,9 @@ namespace g3dvtk {
 	public:
 		DiscreteAttributeColorTransfer();
 		virtual ~DiscreteAttributeColorTransfer();
+
+		DiscreteAttributeColorTransfer(const DiscreteAttributeColorTransfer&) = delete;
+		DiscreteAttributeColorTransfer& operator=(const DiscreteAttributeColorTransfer&) = delete;
 
 		/// @name Initialize the transfer with all available attributes.
 		//@{
@@ -32,6 +36,6 @@ namespace g3dvtk {
 	private:
 		std::map<std::string, int> strAttributes_;
 		std::map<int, int> intAttributes_;
-		ColorMap* colorMap_;
+		std::unique_ptr<ColorMap> colorMap_;
 	};
 }

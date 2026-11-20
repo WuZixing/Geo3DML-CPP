@@ -4,6 +4,7 @@
 #include "FeatureClass.h"
 #include "Style.h"
 #include "Actor.h"
+#include <memory>
 
 namespace geo3dml {
 
@@ -13,6 +14,9 @@ namespace geo3dml {
 	public:
 		Layer();
 		virtual ~Layer();
+
+		Layer(const Layer&) = delete;
+		Layer& operator=(const Layer&) = delete;
 
 		//@{
 		void SetName(const std::string& name);
@@ -53,7 +57,7 @@ namespace geo3dml {
 		FeatureClass* bindingFeatureClass_;
 		std::string bindingFeatureClassID_;
 		std::string parentMapId_;
-		std::vector<Style*> styles_;
-		std::vector<Actor*> actors_;
+		std::vector<std::unique_ptr<Style>> styles_;
+		std::vector<std::unique_ptr<Actor>> actors_;
 	};
 }

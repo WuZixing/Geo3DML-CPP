@@ -12,33 +12,41 @@ MultiLineString::~MultiLineString() {
 }
 
 int MultiLineString::AddLineString(const geo3dml::LineString* line) {
-    lines_.emplace_back(geometry::LineString());
-    Point3D pt;
-    auto itor = lines_.rbegin();
-    for (int n = 0; n < line->GetVertexCount(); ++n) {
-        line->GetVertexAt(n, pt.x, pt.y, pt.z);
-        itor->AddVertex(pt.x, pt.y, pt.z);
+    if (line == nullptr) {
+        return -1;
     }
-    return lines_.size() - 1;
+    auto owned = std::make_unique<geometry::LineString>();
+    double x = 0, y = 0, z = 0;
+    for (int n = 0; n < line->GetVertexCount(); ++n) {
+        line->GetVertexAt(n, x, y, z);
+        owned->AddVertex(x, y, z);
+    }
+    lines_.push_back(std::move(owned));
+    return static_cast<int>(lines_.size()) - 1;
 }
 
 int MultiLineString::GetLineStringCount() const {
-    return lines_.size();
+    return static_cast<int>(lines_.size());
 }
 
 int MultiLineString::GetVertexCountOfLineString(int lineIndex) const {
-    return lines_[lineIndex].GetVertexCount();
+    if (lineIndex < 0 || lineIndex >= static_cast<int>(lines_.size())) {
+        return 0;
+    }
+    return lines_[lineIndex]->GetVertexCount();
 }
 
 void MultiLineString::GetVertexOfLineString(int lineIndex, int vertexIndex, double& x, double& y, double& z) const {
-    const auto& line = lines_.at(lineIndex);
-    line.GetVertexAt(vertexIndex, x, y, z);
+    if (lineIndex < 0 || lineIndex >= static_cast<int>(lines_.size())) {
+        return;
+    }
+    lines_[lineIndex]->GetVertexAt(vertexIndex, x, y, z);
 }
 
 geo3dml::Box3D MultiLineString::GetMinimumBoundingRectangle() const {
     geo3dml::Box3D box;
-    for (auto citor = lines_.cbegin(); citor != lines_.cend(); ++citor) {
-        box.UnionWith(citor->GetMinimumBoundingRectangle());
+    for (const auto& line : lines_) {
+        box.UnionWith(line->GetMinimumBoundingRectangle());
     }
     return box;
 }

@@ -4,6 +4,7 @@
 #include <g3dvtk/MultiPoint.h>
 #include <vtkStringArray.h>
 #include <vtkLabeledDataMapper.h>
+#include <memory>
 
 namespace g3dvtk {
 
@@ -37,7 +38,7 @@ namespace g3dvtk {
 		void ConfigLabelMapper(vtkLabeledDataMapper* mapper) const;
 
 	private:
-		g3dvtk::MultiPoint* geo_;
+		std::unique_ptr<g3dvtk::MultiPoint> geo_;
 		vtkSmartPointer<vtkStringArray> labels_;
 	};
 }

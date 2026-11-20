@@ -27,6 +27,9 @@ int TIN::GetVertexCount() const {
 }
 
 void TIN::GetVertexAt(int i, double& x, double& y, double& z) const {
+	if (i < 0 || i >= polyData_->GetNumberOfPoints()) {
+		return;
+	}
 	vtkPoints* pts = polyData_->GetPoints();
 	double coords[3];
 	pts->GetPoint(i, coords);
@@ -36,6 +39,10 @@ void TIN::GetVertexAt(int i, double& x, double& y, double& z) const {
 }
 
 void TIN::AppendTriangle(int v1, int v2, int v3) {
+	vtkIdType pointCount = polyData_->GetNumberOfPoints();
+	if (v1 < 0 || v1 >= pointCount || v2 < 0 || v2 >= pointCount || v3 < 0 || v3 >= pointCount) {
+		return;
+	}
 	vtkIdType vertices[3] = {v1, v2, v3};
 	polyData_->InsertNextCell(VTK_TRIANGLE, 3, vertices);
 }
@@ -45,9 +52,18 @@ int TIN::GetTriangleCount() const {
 }
 
 void TIN::GetTriangleAt(int i, int& vertex1, int& vertex2, int& vertex3) const {
+	if (i < 0 || i >= polyData_->GetNumberOfPolys()) {
+		return;
+	}
+	if (polyData_->NeedToBuildCells()) {
+		polyData_->BuildCells();
+	}
 	vtkIdType npts = 0;
 	const vtkIdType* pts = NULL;
 	polyData_->GetCellPoints(i, npts, pts);
+	if (npts != 3 || pts == nullptr) {
+		return;
+	}
 	vertex1 = pts[0];
 	vertex2 = pts[1];
 	vertex3 = pts[2];

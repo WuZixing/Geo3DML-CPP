@@ -26,6 +26,9 @@ int CuboidVolume::GetVertexCount() const {
 }
 
 bool CuboidVolume::GetVertexAt(int i, double& x, double& y, double& z) const {
+    if (i < 0 || i >= grid_->GetNumberOfPoints()) {
+        return false;
+    }
     vtkPoints* pts = grid_->GetPoints();
     double coords[3];
     pts->GetPoint(i, coords);
@@ -37,6 +40,12 @@ bool CuboidVolume::GetVertexAt(int i, double& x, double& y, double& z) const {
 
 int CuboidVolume::AppendCuboid(int v1, int v2, int v3, int v4, int v5, int v6, int v7, int v8) {
     vtkIdType vertices[8] = {v1, v2, v3, v4, v5, v6, v7, v8};
+    vtkIdType pointCount = grid_->GetNumberOfPoints();
+    for (int i = 0; i < 8; ++i) {
+        if (vertices[i] < 0 || vertices[i] >= pointCount) {
+            return -1;
+        }
+    }
     return grid_->InsertNextCell(VTK_HEXAHEDRON, 8, vertices);
 }
 
@@ -45,9 +54,15 @@ int CuboidVolume::GetCuboidCount() const {
 }
 
 bool CuboidVolume::GetCuboidAt(int i, int& v1, int& v2, int& v3, int& v4, int& v5, int& v6, int& v7, int& v8) const {
+    if (i < 0 || i >= grid_->GetNumberOfCells()) {
+        return false;
+    }
     vtkIdType npts = 0;
     const vtkIdType* pts = nullptr;
     grid_->GetCellPoints(i, npts, pts);
+    if (npts != 8 || pts == nullptr) {
+        return false;
+    }
     v1 = pts[0];
     v2 = pts[1];
     v3 = pts[2];

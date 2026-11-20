@@ -5,6 +5,7 @@
 #include "Map.h"
 #include "SceneStyle.h"
 #include "ProjectMetadata.h"
+#include <memory>
 
 namespace geo3dml {
 	/// 工程对象
@@ -12,6 +13,9 @@ namespace geo3dml {
 	public:
 		Project();
 		virtual ~Project();
+
+		Project(const Project&) = delete;
+		Project& operator=(const Project&) = delete;
 
 		///@{
 		void SetName(const std::string& name);
@@ -47,8 +51,8 @@ namespace geo3dml {
 
 	private:
 		std::string name_;
-		std::vector<Model*> models_;
-		std::vector<Map*> maps_;
+		std::vector<std::unique_ptr<Model>> models_;
+		std::vector<std::unique_ptr<Map>> maps_;
 		SceneStyle sceneStyle_;
 		ProjectMetadata metadata_;
 	};

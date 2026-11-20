@@ -4,13 +4,9 @@
 using namespace geo3dml;
 
 Feature::Feature() {
-	geometry_ = nullptr;
 }
 
 Feature::~Feature() {
-	if (geometry_ != nullptr) {
-		delete geometry_;
-	}
 }
 
 Feature& Feature::SetName(const std::string& name) {
@@ -23,15 +19,14 @@ const std::string& Feature::GetName() const {
 }
 
 Feature& Feature::SetGeometry(Geometry* g) {
-	if (geometry_ != nullptr && geometry_ != g) {
-		delete geometry_;
+	if (geometry_.get() != g) {
+		geometry_.reset(g);
 	}
-	geometry_ = g;
 	return *this;
 }
 
 Geometry* Feature::GetGeometry() const {
-	return geometry_;
+	return geometry_.get();
 }
 
 Feature& Feature::SetParentFeatureClass(const std::string& id) {
@@ -49,8 +44,9 @@ Feature& Feature::SetField(const FieldValue& fv) {
 }
 
 const FieldValue* Feature::GetField(const std::string& name) const {
-	if (fieldValues_.find(name) != fieldValues_.cend()) {
-		return &(fieldValues_.find(name)->second);
+	auto itor = fieldValues_.find(name);
+	if (itor != fieldValues_.cend()) {
+		return &(itor->second);
 	} else {
 		return nullptr;
 	}

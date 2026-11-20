@@ -2,6 +2,7 @@
 #pragma once
 
 #include <geo3dml/MultiTIN.h>
+#include <memory>
 
 namespace geo3dml {
     namespace geometry {
@@ -27,7 +28,7 @@ namespace geo3dml {
             ///@}
 
         private:
-            std::vector<geo3dml::TIN*> tins_;
+            std::vector<std::unique_ptr<geo3dml::TIN>> tins_;
         };
     }
 }

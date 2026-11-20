@@ -25,6 +25,9 @@ int TetrahedronVolume::GetVertexCount() const {
 }
 
 bool TetrahedronVolume::GetVertexAt(int i, double& x, double& y, double& z) const {
+    if (i < 0 || i >= grid_->GetNumberOfPoints()) {
+        return false;
+    }
     vtkPoints* pts = grid_->GetPoints();
     double coords[3];
     pts->GetPoint(i, coords);
@@ -40,6 +43,12 @@ int TetrahedronVolume::AppendTetrahedron(int v1, int v2, int v3, int v4) {
     vertices[1] = v2;
     vertices[2] = v3;
     vertices[3] = v4;
+    vtkIdType pointCount = grid_->GetNumberOfPoints();
+    for (int i = 0; i < 4; ++i) {
+        if (vertices[i] < 0 || vertices[i] >= pointCount) {
+            return -1;
+        }
+    }
     return grid_->InsertNextCell(VTK_TETRA, 4, vertices);
 }
 
@@ -48,9 +57,15 @@ int TetrahedronVolume::GetTetrahedronCount() const {
 }
 
 bool TetrahedronVolume::GetTetrahedronAt(int i, int& v1, int& v2, int& v3, int& v4) const {
+    if (i < 0 || i >= grid_->GetNumberOfCells()) {
+        return false;
+    }
     vtkIdType npts = 0;
     const vtkIdType* pts = nullptr;
     grid_->GetCellPoints(i, npts, pts);
+    if (npts != 4 || pts == nullptr) {
+        return false;
+    }
     v1 = pts[0];
     v2 = pts[1];
     v3 = pts[2];

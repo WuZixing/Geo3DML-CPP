@@ -3,6 +3,7 @@
 
 #include "Geometry.h"
 #include "FieldValue.h"
+#include <memory>
 #include <vector>
 #include <map>
 
@@ -11,6 +12,9 @@ namespace geo3dml {
 	public:
 		Feature();
 		virtual ~Feature();
+
+		Feature(const Feature&) = delete;
+		Feature& operator=(const Feature&) = delete;
 
 		///@{
 		Feature& SetName(const std::string& name);
@@ -41,7 +45,7 @@ namespace geo3dml {
 	private:
 		std::string name_;
 		std::string parentFeatureClassId_;
-		Geometry* geometry_;
+		std::unique_ptr<Geometry> geometry_;
 		std::map<std::string, geo3dml::FieldValue> fieldValues_;
 	};
 }

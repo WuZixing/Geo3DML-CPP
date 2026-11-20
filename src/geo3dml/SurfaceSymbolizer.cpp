@@ -7,17 +7,9 @@ SurfaceSymbolizer::SurfaceSymbolizer() {
 	isBackRenderEnabled_ = false;
 	isVertexRenderEnabled_ = false;
 	isFrameRenderEnabled_ = false;
-	vertexSymbolizer_ = nullptr;
-	frameSymbolizer_ = nullptr;
 }
 
 SurfaceSymbolizer::~SurfaceSymbolizer() {
-	if (vertexSymbolizer_ != nullptr) {
-		delete vertexSymbolizer_;
-	}
-	if (frameSymbolizer_ != nullptr) {
-		delete frameSymbolizer_;
-	}
 }
 
 Symbolizer* SurfaceSymbolizer::Clone() const {
@@ -28,10 +20,10 @@ Symbolizer* SurfaceSymbolizer::Clone() const {
     sym->frontMaterial_ = frontMaterial_;
     sym->backMaterial_ = backMaterial_;
     if (vertexSymbolizer_ != nullptr) {
-        sym->vertexSymbolizer_ = dynamic_cast<PointSymbolizer*>(vertexSymbolizer_->Clone());
+        sym->vertexSymbolizer_.reset(dynamic_cast<PointSymbolizer*>(vertexSymbolizer_->Clone()));
     }
     if (frameSymbolizer_ != nullptr) {
-        sym->frameSymbolizer_ = dynamic_cast<LineSymbolizer*>(frameSymbolizer_->Clone());
+        sym->frameSymbolizer_.reset(dynamic_cast<LineSymbolizer*>(frameSymbolizer_->Clone()));
     }
     return sym;
 }
@@ -69,14 +61,13 @@ bool SurfaceSymbolizer::IsVertexRenderEnabled() const {
 }
 
 void SurfaceSymbolizer::SetVertexSymbolizer(PointSymbolizer* pointSym) {
-	if (vertexSymbolizer_ != nullptr) {
-		delete vertexSymbolizer_;
+	if (vertexSymbolizer_.get() != pointSym) {
+		vertexSymbolizer_.reset(pointSym);
 	}
-	vertexSymbolizer_ = pointSym;
 }
 
 PointSymbolizer* SurfaceSymbolizer::GetVertexSymbolizer() const {
-	return vertexSymbolizer_;
+	return vertexSymbolizer_.get();
 }
 
 void SurfaceSymbolizer::EnableFrameRender(bool enabled) {
@@ -88,12 +79,11 @@ bool SurfaceSymbolizer::IsFrameRenderEnabled() const {
 }
 
 void SurfaceSymbolizer::SetFrameSymbolizer(LineSymbolizer* lineSym) {
-	if (frameSymbolizer_ != nullptr) {
-		delete frameSymbolizer_;
+	if (frameSymbolizer_.get() != lineSym) {
+		frameSymbolizer_.reset(lineSym);
 	}
-	frameSymbolizer_ = lineSym;
 }
 
 LineSymbolizer* SurfaceSymbolizer::GetFrameSymbolizer() const {
-	return frameSymbolizer_;
+	return frameSymbolizer_.get();
 }

@@ -2,6 +2,7 @@
 
 #include "Symbolizer.h"
 #include "Feature.h"
+#include <memory>
 
 namespace geo3dml {
 
@@ -14,12 +15,15 @@ namespace geo3dml {
 		StyleRule();
 		virtual ~StyleRule();
 
+		StyleRule(const StyleRule&) = delete;
+		StyleRule& operator=(const StyleRule&) = delete;
+
 		void SetSymbolizer(Symbolizer* sym);
 		Symbolizer* GetSymbolizer() const;
 
 		virtual bool DoesFeatureMatch(Feature* feature) const;
 
 	private:
-		Symbolizer* symbolizer_;
+		std::unique_ptr<Symbolizer> symbolizer_;
 	};
 }

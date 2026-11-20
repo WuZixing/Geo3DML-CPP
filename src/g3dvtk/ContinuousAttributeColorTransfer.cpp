@@ -7,11 +7,10 @@ using namespace g3dvtk;
 ContinuousAttributeColorTransfer::ContinuousAttributeColorTransfer() {
 	minValue_ = 0;
 	maxValue_ = 0;
-	colorMap_ = ColorMap::NewDefaultMap();
+	colorMap_.reset(ColorMap::NewDefaultMap());
 }
 
 ContinuousAttributeColorTransfer::~ContinuousAttributeColorTransfer() {
-	delete colorMap_;
 }
 
 void ContinuousAttributeColorTransfer::SetAttributeRange(double min, double max) {

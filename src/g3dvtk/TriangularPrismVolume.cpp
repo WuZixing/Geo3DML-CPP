@@ -26,6 +26,9 @@ int TriangularPrismVolume::GetVertexCount() const {
 }
 
 bool TriangularPrismVolume::GetVertexAt(int i, double& x, double& y, double& z) const {
+    if (i < 0 || i >= gridData_->GetNumberOfPoints()) {
+        return false;
+    }
     vtkPoints* pts = gridData_->GetPoints();
     double coords[3];
     pts->GetPoint(i, coords);
@@ -37,6 +40,12 @@ bool TriangularPrismVolume::GetVertexAt(int i, double& x, double& y, double& z) 
 
 int TriangularPrismVolume::AppendPrism(int top1, int top2, int top3, int bottom1, int bottom2, int bottom3) {
     vtkIdType ptIds[6] = { top1, top2, top3, bottom1, bottom2, bottom3 };
+    vtkIdType pointCount = gridData_->GetNumberOfPoints();
+    for (int i = 0; i < 6; ++i) {
+        if (ptIds[i] < 0 || ptIds[i] >= pointCount) {
+            return -1;
+        }
+    }
     return gridData_->InsertNextCell(VTK_WEDGE, 6, ptIds);
 }
 
@@ -45,6 +54,9 @@ int TriangularPrismVolume::GetPrismCount() const {
 }
 
 bool TriangularPrismVolume::GetPrismAt(int i, int& top1, int& top2, int& top3, int& bottom1, int& bottom2, int& bottom3) const {
+    if (i < 0 || i >= gridData_->GetNumberOfCells()) {
+        return false;
+    }
     vtkIdType npts = 0;
     const vtkIdType* pts = nullptr;
     gridData_->GetCellPoints(i, npts, pts);

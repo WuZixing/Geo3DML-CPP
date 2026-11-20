@@ -5,21 +5,27 @@
 using namespace g3dvtk;
 
 Annotation::Annotation() {
-	geo_ = new g3dvtk::MultiPoint();
+	geo_ = std::make_unique<g3dvtk::MultiPoint>();
 	labels_ = vtkSmartPointer<vtkStringArray>::New();
 	labels_->SetName("#label");
 	GetPolyData()->GetPointData()->AddArray(labels_);
 }
 
 Annotation::~Annotation() {
-	delete geo_;
 }
 
 void Annotation::SetLabelOfPointAt(int i, const std::string& s) {
+	if (i < 0) {
+		return;
+	}
 	labels_->InsertValue(i, s.c_str());
 }
 
 const std::string& Annotation::GetLabelOfPointAt(int i) const {
+	static const std::string emptyLabel;
+	if (i < 0 || i >= labels_->GetNumberOfValues()) {
+		return emptyLabel;
+	}
 	return labels_->GetValue(i);
 }
 

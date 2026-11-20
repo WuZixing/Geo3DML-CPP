@@ -9,12 +9,6 @@ Layer::Layer() {
 }
 
 Layer::~Layer() {
-	std::vector<Style*>::const_iterator styleItor = styles_.cbegin();
-	while (styleItor != styles_.cend()) {
-		delete *styleItor;
-		++styleItor;
-	}
-	DeleteAllActors();
 }
 
 void Layer::SetName(const std::string& name) {
@@ -53,14 +47,13 @@ void Layer::AddStyle(Style* style) {
 	if (style == NULL) {
 		return;
 	}
-	std::vector<Style*>::const_iterator styleItor = styles_.cbegin();
-	while (styleItor != styles_.cend()) {
-		if (*styleItor == style) {
+	for (const auto& existing : styles_) {
+		if (existing.get() == style) {
 			return;
 		}
-		++styleItor;
 	}
-	styles_.push_back(style);
+	std::unique_ptr<Style> owned(style);
+	styles_.push_back(std::move(owned));
 }
 
 int Layer::GetStyleCount() const {
@@ -68,7 +61,10 @@ int Layer::GetStyleCount() const {
 }
 
 Style* Layer::GetStyleAt(int i) const {
-	return styles_.at(i);
+	if (i < 0 || i >= static_cast<int>(styles_.size())) {
+		return nullptr;
+	}
+	return styles_[i].get();
 }
 
 Box3D Layer::GetMinimumBoundingRectangle() const {
@@ -83,14 +79,13 @@ void Layer::AddActor(Actor* actor) {
 	if (actor == NULL) {
 		return;
 	}
-	std::vector<Actor*>::const_iterator actorItor = actors_.cbegin();
-	while (actorItor != actors_.cend()) {
-		if (*actorItor == actor) {
+	for (const auto& existing : actors_) {
+		if (existing.get() == actor) {
 			return;
 		}
-		++actorItor;
 	}
-	actors_.push_back(actor);
+	std::unique_ptr<Actor> owned(actor);
+	actors_.push_back(std::move(owned));
 }
 
 int Layer::GetActorCount() const {
@@ -98,7 +93,10 @@ int Layer::GetActorCount() const {
 }
 
 Actor* Layer::GetActorAt(int i) const {
-	return actors_.at(i);
+	if (i < 0 || i >= static_cast<int>(actors_.size())) {
+		return nullptr;
+	}
+	return actors_[i].get();
 }
 
 void Layer::BuildActorsFromFeatures(ObjectFactory* g3dFactory) {
@@ -110,8 +108,8 @@ void Layer::RebuildActorsFromFeaturesByStyle(int styleIndex, ObjectFactory* g3dF
 		return;
 	}
 	Style* style = NULL;
-	if (styleIndex >= 0 && styleIndex < styles_.size()) {
-		style = styles_[styleIndex];
+	if (styleIndex >= 0 && styleIndex < static_cast<int>(styles_.size())) {
+		style = styles_[styleIndex].get();
 	}
 	DeleteAllActors();
 	int numberOfFeatures = bindingFeatureClass_->GetFeatureCount();
@@ -124,26 +122,16 @@ void Layer::RebuildActorsFromFeaturesByStyle(int styleIndex, ObjectFactory* g3dF
 				sym = rule->GetSymbolizer();
 			}
 		}
-		geo3dml::Geometry* geo = feature->GetGeometry();
-		if (geo != nullptr) {
-			geo3dml::Actor* actor = g3dFactory->NewActor();
-			actor->SetName(feature->GetName());
-			actor->BindGeometry(feature, geo, sym);
-			AddActor(actor);
-		} else {
-			geo3dml::Actor* actor = g3dFactory->NewActor();
-			actor->SetName(feature->GetName());
-			actor->BindGeometry(feature, nullptr, nullptr);
-			AddActor(actor);
+		geo3dml::Actor* actor = g3dFactory->NewActor();
+		if (actor == nullptr) {
+			continue;
 		}
+		actor->SetName(feature->GetName());
+		actor->BindGeometry(feature, feature->GetGeometry(), sym);
+		AddActor(actor);
 	}
 }
 
 void Layer::DeleteAllActors() {
-	std::vector<Actor*>::const_iterator actorItor = actors_.cbegin();
-	while (actorItor != actors_.cend()) {
-		delete *actorItor;
-		++actorItor;
-	}
 	actors_.clear();
 }

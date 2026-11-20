@@ -38,16 +38,6 @@ Model::Model() {
 }
 
 Model::~Model() {
-	std::vector<FeatureRelation*>::const_iterator ritor = featureRelations_.cbegin();
-	while (ritor != featureRelations_.cend()) {
-		delete* ritor;
-		ritor++;
-	}
-	std::vector<FeatureClass*>::const_iterator fitor = featureClasses_.cbegin();
-	while (fitor != featureClasses_.cend()) {
-		delete * fitor;
-		fitor++;
-	}
 }
 
 void Model::SetName(const std::string& name) {
@@ -69,14 +59,13 @@ Model::ModelType Model::GetType() const {
 void Model::AddFeatureClass(FeatureClass* f) {
 	if (f == NULL)
 		return;
-	std::vector<FeatureClass*>::const_iterator citor = featureClasses_.cbegin();
-	while (citor != featureClasses_.cend()) {
-		if (*citor == f)
+	for (const auto& existing : featureClasses_) {
+		if (existing.get() == f)
 			return;
-		citor++;
 	}
+	std::unique_ptr<FeatureClass> owned(f);
 	f->SetParentModel(GetID());
-	featureClasses_.push_back(f);
+	featureClasses_.push_back(std::move(owned));
 }
 
 int Model::GetFeatureClassCount() const {
@@ -84,32 +73,30 @@ int Model::GetFeatureClassCount() const {
 }
 
 FeatureClass* Model::GetFeatureClassAt(int i) const {
-	return featureClasses_.at(i);
+	if (i < 0 || i >= static_cast<int>(featureClasses_.size())) {
+		return nullptr;
+	}
+	return featureClasses_[i].get();
 }
 
 FeatureClass* Model::GetFeatureClass(const std::string& id) const {
-	std::vector<FeatureClass*>::const_iterator citor = featureClasses_.cbegin();
-	while (citor != featureClasses_.cend()) {
-		if ((*citor)->GetID() == id) {
-			return *citor;
+	for (const auto& fc : featureClasses_) {
+		if (fc->GetID() == id) {
+			return fc.get();
 		}
-		citor++;
 	}
 	return NULL;
 }
 
 FeatureClass* Model::RemoveFeatureClass(const std::string& id) {
-	FeatureClass* fc = nullptr;
-	std::vector<FeatureClass*>::const_iterator citor = featureClasses_.cbegin();
-	while (citor != featureClasses_.cend()) {
-		if ((*citor)->GetID() == id) {
-			fc = *citor;
-			featureClasses_.erase(citor);
-			break;
+	for (auto itor = featureClasses_.begin(); itor != featureClasses_.end(); ++itor) {
+		if ((*itor)->GetID() == id) {
+			FeatureClass* fc = itor->release();
+			featureClasses_.erase(itor);
+			return fc;
 		}
-		citor++;
 	}
-	return fc;
+	return nullptr;
 }
 
 Feature* Model::FindFeatureById(const std::string& id) {
@@ -126,26 +113,31 @@ Feature* Model::FindFeatureById(const std::string& id) {
 void Model::AddFeatureRelation(FeatureRelation* fr) {
 	if (fr == nullptr)
 		return;
-	std::vector<FeatureRelation*>::const_iterator citor = featureRelations_.cbegin();
-	while (citor != featureRelations_.cend()) {
-		if (*citor == fr)
+	for (const auto& existing : featureRelations_) {
+		if (existing.get() == fr)
 			return;
-		citor++;
 	}
-	featureRelations_.push_back(fr);
+	std::unique_ptr<FeatureRelation> owned(fr);
+	featureRelations_.push_back(std::move(owned));
 }
 
 int Model::GetFeatureRelationCount() const {
-	return featureRelations_.size();
+	return static_cast<int>(featureRelations_.size());
 }
 
 FeatureRelation* Model::GetFeatureRelation(int i) const {
-	return featureRelations_.at(i);
+	if (i < 0 || i >= static_cast<int>(featureRelations_.size())) {
+		return nullptr;
+	}
+	return featureRelations_[i].get();
 }
 
 FeatureRelation* Model::RemoveFeatureRelation(int i) {
-	FeatureRelation* fr = featureRelations_.at(i);
-	featureRelations_.erase(std::find(featureRelations_.begin(), featureRelations_.end(), fr));
+	if (i < 0 || i >= static_cast<int>(featureRelations_.size())) {
+		return nullptr;
+	}
+	FeatureRelation* fr = featureRelations_[i].release();
+	featureRelations_.erase(featureRelations_.begin() + i);
 	return fr;
 }
 

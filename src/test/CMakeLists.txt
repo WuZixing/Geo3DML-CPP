@@ -17,6 +17,7 @@ add_executable(Geo3DMLUnitTest
   unit/geo3dml/test_field_value.cpp
   unit/geo3dml/test_utils_color.cpp
   unit/geo3dml/test_style_rule.cpp
+  unit/geo3dml/test_ownership.cpp
   unit/g3dxml/test_encoding.cpp
   unit/g3dxml/test_xml_reader.cpp
   unit/g3dxml/test_layer_writer.cpp
@@ -55,6 +56,7 @@ gtest_discover_tests(Geo3DMLUnitTest PROPERTIES TIMEOUT 60)
 
 if(USE_G3DVTK_LIBRARIES)
   find_package(VTK CONFIG REQUIRED)
+
   add_executable(libGeo3DMLTest main.cpp)
   target_include_directories(libGeo3DMLTest PRIVATE
     ${GEO3DML_INCLUDE_DIRS}
@@ -67,4 +69,38 @@ if(USE_G3DVTK_LIBRARIES)
     ${G3DXML_LIBRARIES}
     ${G3DVTK_LIBRARIES}
   )
+
+  add_executable(Geo3DVTKUnitTest
+    unit/g3dvtk/test_g3dvtk_geometry.cpp
+    unit/g3dvtk/test_g3dvtk_color.cpp
+    unit/g3dvtk/test_g3dvtk_shape_property.cpp
+  )
+  target_include_directories(Geo3DVTKUnitTest PRIVATE
+    ${GEO3DML_INCLUDE_DIRS}
+    ${G3DVTK_INCLUDE_DIRS}
+  )
+  target_link_libraries(Geo3DVTKUnitTest PRIVATE
+    ${GEO3DML_LIBRARIES}
+    ${G3DVTK_LIBRARIES}
+    ${VTK_LIBRARIES}
+    GTest::gtest
+    GTest::gtest_main
+  )
+  add_custom_command(TARGET Geo3DVTKUnitTest POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      $<TARGET_FILE:GTest::gtest> $<TARGET_FILE:GTest::gtest_main>
+      $<TARGET_FILE_DIR:Geo3DVTKUnitTest>
+  )
+  foreach(vtkLib IN LISTS VTK_LIBRARIES)
+    if(TARGET ${vtkLib})
+      get_target_property(vtkLibType ${vtkLib} TYPE)
+      if(vtkLibType STREQUAL "SHARED_LIBRARY")
+        add_custom_command(TARGET Geo3DVTKUnitTest POST_BUILD
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:${vtkLib}> $<TARGET_FILE_DIR:Geo3DVTKUnitTest>
+        )
+      endif()
+    endif()
+  endforeach()
+  gtest_discover_tests(Geo3DVTKUnitTest PROPERTIES TIMEOUT 60)
 endif()

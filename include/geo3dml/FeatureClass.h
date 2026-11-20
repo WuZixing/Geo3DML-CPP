@@ -4,6 +4,7 @@
 #include "Geo3DML.h"
 #include "Field.h"
 #include "Feature.h"
+#include <memory>
 #include <vector>
 
 namespace geo3dml {
@@ -11,6 +12,9 @@ namespace geo3dml {
 	public:
 		FeatureClass();
 		virtual ~FeatureClass();
+
+		FeatureClass(const FeatureClass&) = delete;
+		FeatureClass& operator=(const FeatureClass&) = delete;
 
 		//@{
 		FeatureClass& SetName(const std::string& name);
@@ -45,7 +49,7 @@ namespace geo3dml {
 	private:
 		std::string name_;
 		std::string parentModelId_;
-		std::vector<Feature*> features_;
+		std::vector<std::unique_ptr<Feature>> features_;
 		std::vector<Field> fields_;
 	};
 }

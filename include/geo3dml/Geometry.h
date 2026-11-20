@@ -4,6 +4,7 @@
 #include "Box3D.h"
 #include "Geo3DML.h"
 #include "ShapeProperty.h"
+#include <memory>
 
 namespace geo3dml {
 
@@ -12,6 +13,9 @@ namespace geo3dml {
 	public:
 		Geometry();
 		virtual ~Geometry();
+
+		Geometry(const Geometry&) = delete;
+		Geometry& operator=(const Geometry&) = delete;
 
 		/// @brief 计算几何对象的最小外包矩形.
 		/// @return 几何对象的最小外包矩形。
@@ -28,12 +32,12 @@ namespace geo3dml {
 
 	private:
 		/// @brief 顶点集合上的属性场。
-		ShapeProperty* vertexProperty_;
+		std::unique_ptr<ShapeProperty> vertexProperty_;
 		/// @brief 边（或棱）集合上的属性场。
-		ShapeProperty* edgeProperty_;
+		std::unique_ptr<ShapeProperty> edgeProperty_;
 		/// @brief 面片集合上的属性场。
-		ShapeProperty* faceProperty_;
+		std::unique_ptr<ShapeProperty> faceProperty_;
 		/// @brief 体元集合上的属性场。
-		ShapeProperty* voxelProperty_;
+		std::unique_ptr<ShapeProperty> voxelProperty_;
 	};
 }

@@ -6,89 +6,73 @@
 using namespace g3dvtk;
 
 ShapeHelper::ShapeHelper() {
-	vertexProperty_ = NULL;
-	voxelProperty_ = NULL;
-	edgeProperty_ = NULL;
-	faceProperty_ = NULL;
 }
 
 ShapeHelper::~ShapeHelper() {
-	if (vertexProperty_ != NULL) {
-		delete vertexProperty_;
-		vertexProperty_ = NULL;
-	}
-	if (voxelProperty_ != NULL) {
-		delete voxelProperty_;
-		voxelProperty_ = NULL;
-	}
-	if (edgeProperty_ != NULL) {
-		delete edgeProperty_;
-		edgeProperty_ = NULL;
-	}
-	if (faceProperty_ != NULL) {
-		delete faceProperty_;
-		faceProperty_ = NULL;
-	}
 }
 
 void ShapeHelper::SetProperty(geo3dml::ShapeProperty* prop, geo3dml::ShapeProperty::SamplingTarget t, const std::string& shapeId, vtkDataSet* dataSet) {
-	ShapeProperty* g3dvtkProp = NULL;
-	if (prop != NULL) {
-		prop->Target(shapeId, t);
-		g3dvtkProp = dynamic_cast<ShapeProperty*>(prop);
-	}
+	std::unique_ptr<geo3dml::ShapeProperty>* slot = nullptr;
+	vtkDataSetAttributes* attributes = nullptr;
 	switch (t) {
 	case geo3dml::ShapeProperty::Vertex:
-		if (vertexProperty_ != NULL) {
-			delete vertexProperty_;
+		slot = &vertexProperty_;
+		if (dataSet != nullptr) {
+			attributes = dataSet->GetPointData();
 		}
-		if (g3dvtkProp != NULL) {
-			g3dvtkProp->BindDataSet(dataSet->GetPointData());
-		}
-		vertexProperty_ = prop;
 		break;
 	case geo3dml::ShapeProperty::Edge:
-		if (edgeProperty_ != NULL) {
-			delete edgeProperty_;
+		slot = &edgeProperty_;
+		if (dataSet != nullptr) {
+			attributes = dataSet->GetCellData();
 		}
-		if (g3dvtkProp != NULL) {
-			g3dvtkProp->BindDataSet(dataSet->GetCellData());
-		}
-		edgeProperty_ = prop;
 		break;
 	case geo3dml::ShapeProperty::Face:
-		if (faceProperty_ != NULL) {
-			delete faceProperty_;
+		slot = &faceProperty_;
+		if (dataSet != nullptr) {
+			attributes = dataSet->GetCellData();
 		}
-		if (g3dvtkProp != NULL) {
-			g3dvtkProp->BindDataSet(dataSet->GetCellData());
-		}
-		faceProperty_ = prop;
 		break;
 	case geo3dml::ShapeProperty::Voxel:
-		if (voxelProperty_ != NULL) {
-			delete voxelProperty_;
+		slot = &voxelProperty_;
+		if (dataSet != nullptr) {
+			attributes = dataSet->GetCellData();
 		}
-		if (g3dvtkProp != NULL) {
-			g3dvtkProp->BindDataSet(dataSet->GetCellData());
-		}
-		voxelProperty_ = prop;
 		break;
 	default:
 		break;
+	}
+	if (slot == nullptr) {
+		delete prop;
+		return;
+	}
+	if (prop != nullptr && slot->get() != prop
+		&& (vertexProperty_.get() == prop || voxelProperty_.get() == prop
+			|| edgeProperty_.get() == prop || faceProperty_.get() == prop)) {
+		return;
+	}
+	ShapeProperty* g3dvtkProp = dynamic_cast<ShapeProperty*>(prop);
+	if (prop != nullptr) {
+		prop->Target(shapeId, t);
+	}
+	if (g3dvtkProp != nullptr && attributes != nullptr) {
+		g3dvtkProp->BindDataSet(attributes);
+	}
+	if (slot->get() != prop) {
+		slot->reset(prop);
 	}
 }
 
 geo3dml::ShapeProperty* ShapeHelper::GetProperty(geo3dml::ShapeProperty::SamplingTarget t, const std::string& shapeId, vtkDataSet* dataSet) const {
 	switch (t) {
 	case geo3dml::ShapeProperty::Vertex:
-		return vertexProperty_;
+		return vertexProperty_.get();
 	case geo3dml::ShapeProperty::Edge:
-		return edgeProperty_;
+		return edgeProperty_.get();
 	case geo3dml::ShapeProperty::Face:
-		return faceProperty_;
+		return faceProperty_.get();
 	case geo3dml::ShapeProperty::Voxel:
-		return voxelProperty_;
+		return voxelProperty_.get();
 	default:
 		return NULL;
 	}

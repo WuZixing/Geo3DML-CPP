@@ -7,26 +7,19 @@ Field StyleRule::GetFieldOfFeatureID() {
 }
 
 StyleRule::StyleRule() {
-	symbolizer_ = NULL;
 }
 
 StyleRule::~StyleRule() {
-	if (symbolizer_ != NULL) {
-		delete symbolizer_;
-	}
 }
 
 void StyleRule::SetSymbolizer(Symbolizer* sym) {
-	if (symbolizer_ != sym) {
-		if (symbolizer_ != NULL) {
-			delete symbolizer_;
-		}
-		symbolizer_ = sym;
+	if (symbolizer_.get() != sym) {
+		symbolizer_.reset(sym);
 	}
 }
 
 Symbolizer* StyleRule::GetSymbolizer() const {
-	return symbolizer_;
+	return symbolizer_.get();
 }
 
 bool StyleRule::DoesFeatureMatch(Feature* feature) const {

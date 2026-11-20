@@ -5,11 +5,10 @@
 using namespace g3dvtk;
 
 DiscreteAttributeColorTransfer::DiscreteAttributeColorTransfer() {
-	colorMap_ = ColorMap::NewDefaultMap();
+	colorMap_.reset(ColorMap::NewDefaultMap());
 }
 
 DiscreteAttributeColorTransfer::~DiscreteAttributeColorTransfer() {
-	delete colorMap_;
 }
 
 void DiscreteAttributeColorTransfer::InsertAttribute(const std::string& value) {
@@ -58,6 +57,9 @@ bool DiscreteAttributeColorTransfer::PickUpColor(const std::string& value, unsig
 	if (citor == strAttributes_.cend()) {
 		return false;
 	}
+	if (citor->second < 0) {
+		return false;
+	}
 	colorMap_->ColorAt(citor->second, r, g, b);
 	return true;
 }
@@ -65,6 +67,9 @@ bool DiscreteAttributeColorTransfer::PickUpColor(const std::string& value, unsig
 bool DiscreteAttributeColorTransfer::PickUpColor(int value, unsigned char& r, unsigned char& g, unsigned char& b) const {
 	std::map<int, int>::const_iterator citor = intAttributes_.find(value);
 	if (citor == intAttributes_.cend()) {
+		return false;
+	}
+	if (citor->second < 0) {
 		return false;
 	}
 	colorMap_->ColorAt(citor->second, r, g, b);
@@ -76,6 +81,9 @@ bool DiscreteAttributeColorTransfer::PickUpColor(const std::string& value, doubl
 	if (citor == strAttributes_.cend()) {
 		return false;
 	}
+	if (citor->second < 0) {
+		return false;
+	}
 	colorMap_->ColorAt(citor->second, r, g, b);
 	return true;
 }
@@ -83,6 +91,9 @@ bool DiscreteAttributeColorTransfer::PickUpColor(const std::string& value, doubl
 bool DiscreteAttributeColorTransfer::PickUpColor(int value, double& r, double& g, double& b) const {
 	std::map<int, int>::const_iterator citor = intAttributes_.find(value);
 	if (citor == intAttributes_.cend()) {
+		return false;
+	}
+	if (citor->second < 0) {
 		return false;
 	}
 	colorMap_->ColorAt(citor->second, r, g, b);

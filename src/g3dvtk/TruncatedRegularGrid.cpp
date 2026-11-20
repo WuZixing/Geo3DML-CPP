@@ -26,6 +26,9 @@ int TruncatedRegularGrid::GetVertexCount() const {
 }
 
 bool TruncatedRegularGrid::GetVertexAt(int i, double& x, double& y, double& z) const {
+    if (i < 0 || i >= gridData_->GetNumberOfPoints()) {
+        return false;
+    }
     vtkPoints* pts = gridData_->GetPoints();
     double coords[3];
     pts->GetPoint(i, coords);
@@ -36,27 +39,52 @@ bool TruncatedRegularGrid::GetVertexAt(int i, double& x, double& y, double& z) c
 }
 
 int TruncatedRegularGrid::AppendFace(const std::list<int>& vertices) {
+    if (vertices.size() < 3) {
+        return -1;
+    }
+    vtkIdType pointCount = gridData_->GetNumberOfPoints();
+    for (int v : vertices) {
+        if (v < 0 || v >= pointCount) {
+            return -1;
+        }
+    }
     Face face;
     face.vertices = vertices;
     faces_.push_back(face);
-    return faces_.size() - 1;
+    return static_cast<int>(faces_.size()) - 1;
 }
 
 int TruncatedRegularGrid::GetFaceCount() const {
-    return faces_.size();
+    return static_cast<int>(faces_.size());
 }
 
 bool TruncatedRegularGrid::GetFaceAt(int i, std::list<int>& vertices) const {
-    const Face& face = faces_.at(i);
-    vertices = face.vertices;
+    if (i < 0 || i >= static_cast<int>(faces_.size())) {
+        return false;
+    }
+    vertices = faces_[i].vertices;
     return true;
 }
 
 int TruncatedRegularGrid::AppendCell(const std::list<int>& faces, int i, int j, int k) {
+    if (faces.size() < 4) {
+        return -1;
+    }
+    vtkIdType pointCount = gridData_->GetNumberOfPoints();
+    for (int faceIndex : faces) {
+        if (faceIndex < 0 || faceIndex >= static_cast<int>(faces_.size())) {
+            return -1;
+        }
+        for (int v : faces_[faceIndex].vertices) {
+            if (v < 0 || v >= pointCount) {
+                return -1;
+            }
+        }
+    }
     vtkNew<vtkIdList> ptIds;
     ptIds->InsertNextId(faces.size());
     for (auto faceItor = faces.cbegin(); faceItor != faces.cend(); ++faceItor) {
-        const Face& face = faces_.at(*faceItor);
+        const Face& face = faces_[*faceItor];
         ptIds->InsertNextId(face.vertices.size());
         for (auto cItor = face.vertices.cbegin(); cItor != face.vertices.cend(); ++cItor) {
             ptIds->InsertNextId(*cItor);
@@ -76,7 +104,10 @@ int TruncatedRegularGrid::GetCellCount() const {
 }
 
 bool TruncatedRegularGrid::GetCellAt(int n, std::list<int>& faces, int& i, int& j, int& k) const {
-    const Cell& cell = cells_.at(n);
+    if (n < 0 || n >= static_cast<int>(cells_.size())) {
+        return false;
+    }
+    const Cell& cell = cells_[n];
     faces = cell.faces;
     i = cell.i;
     j = cell.j;

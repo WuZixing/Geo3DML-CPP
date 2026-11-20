@@ -7,11 +7,6 @@ Style::Style() {
 }
 
 Style::~Style() {
-	std::vector<StyleRule*>::const_iterator ruleItor = rules_.cbegin();
-	while (ruleItor != rules_.cend()) {
-		delete *ruleItor;
-		++ruleItor;
-	}
 }
 
 void Style::SetID(const std::string& id) {
@@ -34,14 +29,13 @@ void Style::AddRule(StyleRule* rule) {
 	if (rule == NULL) {
 		return;
 	}
-	std::vector<StyleRule*>::const_iterator ruleItor = rules_.cbegin();
-	while (ruleItor != rules_.cend()) {
-		if (*ruleItor == rule) {
+	std::unique_ptr<StyleRule> owned(rule);
+	for (const auto& existing : rules_) {
+		if (existing.get() == rule) {
 			return;
 		}
-		++ruleItor;
 	}
-	rules_.push_back(rule);
+	rules_.push_back(std::move(owned));
 }
 
 int Style::GetRuleCount() const {
@@ -49,16 +43,17 @@ int Style::GetRuleCount() const {
 }
 
 StyleRule* Style::GetRuleAt(int i) {
-	return rules_.at(i);
+	if (i < 0 || i >= static_cast<int>(rules_.size())) {
+		return nullptr;
+	}
+	return rules_[i].get();
 }
 
 StyleRule* Style::MatchWithFeature(Feature* f) const {
-	std::vector<StyleRule*>::const_iterator ruleItor = rules_.cbegin();
-	while (ruleItor != rules_.cend()) {
-		if ((*ruleItor)->DoesFeatureMatch(f)) {
-			return *ruleItor;
+	for (const auto& rule : rules_) {
+		if (rule->DoesFeatureMatch(f)) {
+			return rule.get();
 		}
-		++ruleItor;
 	}
 	return NULL;
 }

@@ -2,6 +2,7 @@
 
 #include <string>
 #include <vector>
+#include <memory>
 #include "StyleRule.h"
 #include "Feature.h"
 
@@ -11,6 +12,9 @@ namespace geo3dml {
 	public:
 		Style();
 		virtual ~Style();
+
+		Style(const Style&) = delete;
+		Style& operator=(const Style&) = delete;
 
 		void SetID(const std::string& id);
 		std::string GetID() const;
@@ -29,6 +33,6 @@ namespace geo3dml {
 
 	private:
 		std::string id_, name_;
-		std::vector<StyleRule*> rules_;
+		std::vector<std::unique_ptr<StyleRule>> rules_;
 	};
 }
