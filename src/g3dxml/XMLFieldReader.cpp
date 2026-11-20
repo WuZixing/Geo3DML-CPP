@@ -84,7 +84,7 @@ bool XMLFieldReader::ReadFieldDefinition(xmlTextReaderPtr reader, const std::str
 					field->Label(label);
 				} else {
 					SetStatus(false, label);
-					// break;
+					break;
 				}
 			} else if (geo3dml::IsiEqual(localName, "description")) {
 				std::string description;
@@ -92,7 +92,7 @@ bool XMLFieldReader::ReadFieldDefinition(xmlTextReaderPtr reader, const std::str
 					field->Description(description);
 				} else {
 					SetStatus(false, description);
-					// break;
+					break;
 				}
 			} else if (geo3dml::IsiEqual(localName, "uom")) {
 				std::string uom = XMLReaderHelper::Attribute(reader, "code");

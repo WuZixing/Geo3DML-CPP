@@ -80,9 +80,11 @@ geo3dml::Object* XMLReader::LoadXMLFile(const std::string& file) {
 				break;
 			}
 		}
-		if (status != 1) {
+		if (status < 0) {
 			std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "failed to parse file " + file);
 			SetStatus(false, err);
+		} else if (g3dObject == nullptr && IsOK()) {
+			SetStatus(false, "no Geo3DProject or Geo3DModel element found in file " + file);
 		}
 		xmlTextReaderClose(reader);
 		xmlFreeTextReader(reader);

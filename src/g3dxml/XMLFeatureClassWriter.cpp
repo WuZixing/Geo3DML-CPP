@@ -99,27 +99,37 @@ void XMLFeatureClassWriter::WriteFeature(geo3dml::Feature* feature, std::ostream
 		output << "<Geometry>" << std::endl;
 		// Shape
 		XMLGeometryWriter geoWriter;
-		geoWriter.Write(geometry, output, v);
+		if (!geoWriter.Write(geometry, output, v)) {
+			SetStatus(false, geoWriter.Error());
+		}
 		// Shape property.
 		geo3dml::ShapeProperty* vertexProperty = geometry->GetProperty(geo3dml::ShapeProperty::Vertex);
 		if (vertexProperty != NULL) {
 			XMLShapePropertyWriter propWriter;
-			propWriter.Write(vertexProperty, output, v);
+			if (!propWriter.Write(vertexProperty, output, v)) {
+				SetStatus(false, propWriter.Error());
+			}
 		}
 		geo3dml::ShapeProperty* edgeProperty = geometry->GetProperty(geo3dml::ShapeProperty::Edge);
 		if (edgeProperty != NULL) {
 			XMLShapePropertyWriter propWriter;
-			propWriter.Write(edgeProperty, output, v);
+			if (!propWriter.Write(edgeProperty, output, v)) {
+				SetStatus(false, propWriter.Error());
+			}
 		}
 		geo3dml::ShapeProperty* faceProperty = geometry->GetProperty(geo3dml::ShapeProperty::Face);
 		if (faceProperty != NULL) {
 			XMLShapePropertyWriter propWriter;
-			propWriter.Write(faceProperty, output, v);
+			if (!propWriter.Write(faceProperty, output, v)) {
+				SetStatus(false, propWriter.Error());
+			}
 		}
 		geo3dml::ShapeProperty* voxelProperty = geometry->GetProperty(geo3dml::ShapeProperty::Voxel);
 		if (voxelProperty != NULL) {
 			XMLShapePropertyWriter propWriter;
-			propWriter.Write(voxelProperty, output, v);
+			if (!propWriter.Write(voxelProperty, output, v)) {
+				SetStatus(false, propWriter.Error());
+			}
 		}
 		output << "</Geometry>" << std::endl;
 	}

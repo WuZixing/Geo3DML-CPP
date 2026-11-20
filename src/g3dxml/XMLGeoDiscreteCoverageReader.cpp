@@ -22,6 +22,7 @@ bool XMLGeoDiscreteCoverageReader::ReadGeoDiscreteCoverage(xmlTextReaderPtr read
 	geo3dml::ShapeProperty* shapeProperty = g3dFactory_->NewShapeProperty();
 	bool propertyAttached = false;
 	std::string coverageName;
+	std::string samplingFrameId;
 	std::string coverageId = XMLReaderHelper::AttributeGMLID(reader);
 	shapeProperty->SetID(coverageId);
 	int status = xmlTextReaderRead(reader);
@@ -42,8 +43,13 @@ bool XMLGeoDiscreteCoverageReader::ReadGeoDiscreteCoverage(xmlTextReaderPtr read
 					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "unknown sampling target: " + targetName));
 					break;
 				}
+				if (!samplingFrameId.empty()) {
+					shapeProperty->Target(samplingFrameId, target);
+				}
 				toShape->SetProperty(shapeProperty, target);
 				propertyAttached = true;
+			} else if (geo3dml::IsiEqual(localName, "SamplingFrame")) {
+				samplingFrameId = XMLReaderHelper::AttributeIdInHref(reader);
 			} else if (geo3dml::IsiEqual(localName, "name")) {
 				if (!XMLReaderHelper::TextNode(reader, "name", coverageName)) {
 					SetStatus(false, coverageName);

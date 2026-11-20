@@ -166,14 +166,19 @@ bool XMLMaterialReader::ReadTexture(xmlTextReaderPtr reader, const std::string& 
 				if (XMLReaderHelper::TextNode(reader, localName, imageURI)) {
 					if (XMLReaderHelper::IsRelativePath(imageURI)) {
 						xmlDocPtr doc = xmlTextReaderCurrentDoc(reader);
-						if (doc != nullptr) {
-							char* dir = xmlParserGetDirectory((const char*)doc->URL);
+						char* dir = nullptr;
+						if (doc != nullptr && doc->URL != nullptr) {
+							dir = xmlParserGetDirectory((const char*)doc->URL);
+						}
+						if (dir != nullptr) {
 							char sep = '/';
 #if defined(WIN32) && !defined(__CYGWIN__)
 							sep = '\\';
 #endif
 							texture.SetImageURI(std::string(dir) + sep + imageURI);
 							xmlFree(dir);
+						} else {
+							texture.SetImageURI(imageURI);
 						}
 					} else {
 						texture.SetImageURI(imageURI);

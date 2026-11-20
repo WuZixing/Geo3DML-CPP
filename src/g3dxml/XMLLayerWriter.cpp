@@ -22,33 +22,37 @@ bool XMLLayerWriter::Write(geo3dml::Layer* layer, std::ostream& output, SchemaVe
 	}
 	int actorNumber = layer->GetActorCount();
 	int styleNumber = layer->GetStyleCount();
+	geo3dml::FeatureTypeStyle* synthesizedStyle = nullptr;
 	if (styleNumber < 1 && actorNumber > 0) {
 		geo3dml::Field fieldDef = geo3dml::StyleRule::GetFieldOfFeatureID();
-		geo3dml::FeatureTypeStyle* featureStyle = new geo3dml::FeatureTypeStyle();
-		featureStyle->SetID(geo3dml::Object::NewID());
-		featureStyle->SetName(layer->GetName());
+		synthesizedStyle = new geo3dml::FeatureTypeStyle();
+		synthesizedStyle->SetID(geo3dml::Object::NewID());
+		synthesizedStyle->SetName(layer->GetName());
 		for (int m = 0; m < actorNumber; ++m) {
 			geo3dml::Actor* actor = layer->GetActorAt(m);
 			geo3dml::StyleRuleEqualTo* eqRule = new geo3dml::StyleRuleEqualTo(fieldDef.Name(), actor->GetBindingFeature()->GetID());
 			geo3dml::Symbolizer* sym = actor->MakeSymbozier();
 			if (sym != nullptr) {
 				eqRule->SetSymbolizer(sym);
-				featureStyle->AddRule(eqRule);
+				synthesizedStyle->AddRule(eqRule);
 			} else {
 				delete eqRule;
 			}
 		}
-		layer->AddStyle(featureStyle);
-		styleNumber = 1;
 	}
-	if (styleNumber > 0) {
+	if (styleNumber > 0 || synthesizedStyle != nullptr) {
 		output << "<Styles>" << std::endl;
-		for (int s = 0; s < styleNumber; ++s) {
-			geo3dml::Style* style = layer->GetStyleAt(s);
-			WriteStyle(style, output, v);
+		if (synthesizedStyle != nullptr) {
+			WriteStyle(synthesizedStyle, output, v);
+		} else {
+			for (int s = 0; s < styleNumber; ++s) {
+				geo3dml::Style* style = layer->GetStyleAt(s);
+				WriteStyle(style, output, v);
+			}
 		}
 		output << "</Styles>" << std::endl;
 	}
+	delete synthesizedStyle;
 	output << "</Geo3DLayer>" << std::endl
 		<< "</Layer>" << std::endl;
 	return true;

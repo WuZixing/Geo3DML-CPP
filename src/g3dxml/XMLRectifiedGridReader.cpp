@@ -25,8 +25,8 @@ geo3dml::RectifiedGrid* XMLRectifiedGridReader::ReadGrid(xmlTextReaderPtr reader
     geo3dml::RectifiedGrid* grid = nullptr;
     std::string id = XMLReaderHelper::AttributeGMLID(reader);
     std::string str = XMLReaderHelper::Attribute(reader, "gml:dimension");
-    int dim = strtol(str.c_str(), nullptr, 10);
-    if (dim != 3) {
+    int dim = 0;
+    if (!XMLReaderHelper::ParseInteger(str, dim) || dim != 3) {
         SetStatus(false, std::string("unsupported dimension: ") + str);
         return grid;
     }
@@ -48,28 +48,40 @@ geo3dml::RectifiedGrid* XMLRectifiedGridReader::ReadGrid(xmlTextReaderPtr reader
                     SetStatus(false, str);
                     break;
                 }
-                char* end = nullptr;
-                lowI = strtol(str.c_str(), &end, 10);
-                lowJ = strtol(end, &end, 10);
-                lowK = strtol(end, nullptr, 10);
+                std::vector<int> low;
+                if (!XMLReaderHelper::ParseIntegerList(str, 3, low)) {
+                    SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid grid low: " + str));
+                    break;
+                }
+                lowI = low[0];
+                lowJ = low[1];
+                lowK = low[2];
             } else if (geo3dml::IsiEqual(localName, Element_High)) {
                 if (!XMLReaderHelper::TextNode(reader, Element_High, str)) {
                     SetStatus(false, str);
                     break;
                 }
-                char* end = nullptr;
-                highI = strtol(str.c_str(), &end, 10);
-                highJ = strtol(end, &end, 10);
-                highK = strtol(end, nullptr, 10);
+                std::vector<int> high;
+                if (!XMLReaderHelper::ParseIntegerList(str, 3, high)) {
+                    SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid grid high: " + str));
+                    break;
+                }
+                highI = high[0];
+                highJ = high[1];
+                highK = high[2];
             } else if (geo3dml::IsiEqual(localName, Element_Origin)) {
                 if (!XMLReaderHelper::TextNode(reader, Element_Origin, str)) {
                     SetStatus(false, str);
                     break;
                 }
-                char* end = nullptr;
-                origin.x = strtod(str.c_str(), &end);
-                origin.y = strtod(end, &end);
-                origin.z = strtod(end, nullptr);
+                std::vector<double> xyz;
+                if (!XMLReaderHelper::ParseDoubleList(str, 3, xyz)) {
+                    SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid grid origin: " + str));
+                    break;
+                }
+                origin.x = xyz[0];
+                origin.y = xyz[1];
+                origin.z = xyz[2];
             } else if (geo3dml::IsiEqual(localName, Element_OffsetVector)) {
                 if (!XMLReaderHelper::TextNode(reader, Element_OffsetVector, str)) {
                     SetStatus(false, str);
@@ -77,10 +89,14 @@ geo3dml::RectifiedGrid* XMLRectifiedGridReader::ReadGrid(xmlTextReaderPtr reader
                 }
                 ++vecIndex;
                 if (vecIndex < 3) {
-                    char* end = nullptr;
-                    vectors[vecIndex].X(strtod(str.c_str(), &end));
-                    vectors[vecIndex].Y(strtod(end, &end));
-                    vectors[vecIndex].Z(strtod(end, nullptr));
+                    std::vector<double> xyz;
+                    if (!XMLReaderHelper::ParseDoubleList(str, 3, xyz)) {
+                        SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid offset vector: " + str));
+                        break;
+                    }
+                    vectors[vecIndex].X(xyz[0]);
+                    vectors[vecIndex].Y(xyz[1]);
+                    vectors[vecIndex].Z(xyz[2]);
                 }
             }
         }

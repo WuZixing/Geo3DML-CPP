@@ -151,6 +151,12 @@ bool XMLReaderHelper::TextNode(xmlTextReaderPtr reader, const std::string& eleme
 }
 
 std::string XMLReaderHelper::AttributeGMLID(xmlTextReaderPtr reader) {
+	xmlChar* v = xmlTextReaderGetAttributeNs(reader, (const xmlChar*)"id", (const xmlChar*)"http://www.opengis.net/gml/3.2");
+	if (v != NULL) {
+		std::string id((const char*)v);
+		xmlFree(v);
+		return id;
+	}
 	return Attribute(reader, "gml:id");
 }
 

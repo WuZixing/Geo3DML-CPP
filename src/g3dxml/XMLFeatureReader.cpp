@@ -138,11 +138,21 @@ bool XMLFeatureReader::ReadFieldValue(xmlTextReaderPtr reader, const std::string
 					break;
 				}
 				case geo3dml::Field::ValueType::Integer: {
-					value->SetInt(atoi(v.c_str()));
+					int intValue = 0;
+					if (!XMLReaderHelper::ParseInteger(v, intValue)) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid integer value: " + v));
+						break;
+					}
+					value->SetInt(intValue);
 					break;
 				}
 				case geo3dml::Field::ValueType::Double: {
-					value->SetDouble(atof(v.c_str()));
+					double doubleValue = 0;
+					if (!XMLReaderHelper::ParseDouble(v, doubleValue)) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid double value: " + v));
+						break;
+					}
+					value->SetDouble(doubleValue);
 					break;
 				}
 				case geo3dml::Field::ValueType::Text: {

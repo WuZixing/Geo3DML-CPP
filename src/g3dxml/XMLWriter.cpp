@@ -3,8 +3,39 @@
 #include <g3dxml/XMLLayerWriter.h>
 #include "Win32PathHelper.h"
 #include "XMLFeatureRelationWriter.h"
+#include <limits>
+#include <set>
 
 using namespace g3dxml;
+
+namespace {
+	std::string SanitizeFileName(const std::string& name) {
+		std::string sanitized;
+		for (char c : name) {
+			if (c == '<' || c == '>' || c == ':' || c == '"' || c == '/' || c == '\\'
+				|| c == '|' || c == '?' || c == '*' || static_cast<unsigned char>(c) < 32) {
+				sanitized += '_';
+			} else {
+				sanitized += c;
+			}
+		}
+		if (sanitized.empty()) {
+			sanitized = "unnamed";
+		}
+		return sanitized;
+	}
+
+	std::string MakeUniqueFileName(const std::string& baseName, const std::string& suffix, std::set<std::string>& usedNames) {
+		std::string candidate = baseName + suffix;
+		int counter = 2;
+		while (usedNames.find(candidate) != usedNames.end()) {
+			candidate = baseName + "_" + std::to_string(counter) + suffix;
+			++counter;
+		}
+		usedNames.insert(candidate);
+		return candidate;
+	}
+}
 
 XMLWriter::XMLWriter() :
 	NS_xi("xmlns:xi=\"http://www.w3.org/2001/XInclude\""),
@@ -165,12 +196,13 @@ bool XMLWriter::Write(geo3dml::Project* project, std::ostream& output, SchemaVer
 			output << "</Metadata>" << std::endl;
 		}
 	}
+	std::set<std::string> usedFileNames;
 	int modelNumber = project->GetModelCount();
 	if (modelNumber > 0) {
 		output << "<Models>" << std::endl;
 		for (int m = 0; m < modelNumber; ++m) {
 			geo3dml::Model* model = project->GetModelAt(m);
-			std::string modelFileName = model->GetName() + "_model.xml";
+			std::string modelFileName = MakeUniqueFileName(SanitizeFileName(model->GetName()), "_model.xml", usedFileNames);
 			std::ofstream modelFile;
 			OpenXMLFileForOutput(projectDirectory_ + modelFileName, modelFile);
 			if (IsOK()) {
@@ -189,7 +221,7 @@ bool XMLWriter::Write(geo3dml::Project* project, std::ostream& output, SchemaVer
 			output << "<Maps>" << std::endl;
 			for (int m = 0; m < mapNumber; ++m) {
 				geo3dml::Map* map = project->GetMapAt(m);
-				std::string mapFileName = map->GetName() + "_map.xml";
+				std::string mapFileName = MakeUniqueFileName(SanitizeFileName(map->GetName()), "_map.xml", usedFileNames);
 				std::ofstream mapFile;
 				OpenXMLFileForOutput(projectDirectory_ + mapFileName, mapFile);
 				if (IsOK()) {
@@ -299,12 +331,7 @@ std::string XMLWriter::NSDefault(SchemaVersion v) const {
 
 std::string XMLWriter::SchemaLocation(SchemaVersion v) const {
 	std::string prefix = std::string("xsi:schemaLocation=\"") + RawNameSpaceBase(v);
-	switch (v) {
-	case Schema_1_0:
-		return prefix + "\"";
-	default:
-		return prefix + " Geo3DML.xsd\"";
-	}
+	return prefix + " Geo3DML.xsd\"";
 }
 
 void XMLWriter::OpenXMLFileForOutput(const std::string& xmlFilePath, std::ofstream& xmlFile) {
@@ -324,6 +351,6 @@ void XMLWriter::OpenXMLFileForOutput(const std::string& xmlFilePath, std::ofstre
 		return;
 	}
 	xmlFile.imbue(std::locale::classic());
-	xmlFile.setf(std::ios_base::fixed);
-	xmlFile.precision(6);
+	xmlFile.unsetf(std::ios_base::floatfield);
+	xmlFile.precision(std::numeric_limits<double>::max_digits10);
 }

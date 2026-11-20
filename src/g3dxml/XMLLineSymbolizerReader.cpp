@@ -67,7 +67,12 @@ bool XMLLineSymbolizerReader::ReadStroke(xmlTextReaderPtr reader, geo3dml::LineS
 						SetStatus(false, strokeWidth);
 						break;
 					}
-					toLineSym->SetWidth(strtof(strokeWidth.c_str(), NULL));
+					double width = 0;
+					if (!XMLReaderHelper::ParseDouble(strokeWidth, width)) {
+						SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid stroke width: " + strokeWidth));
+						break;
+					}
+					toLineSym->SetWidth(static_cast<float>(width));
 				}
 			}
 		}

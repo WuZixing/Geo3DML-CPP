@@ -13,72 +13,46 @@ XMLGeometryWriter::~XMLGeometryWriter() {
 
 bool XMLGeometryWriter::Write(geo3dml::Geometry* geo, std::ostream& output, SchemaVersion v) {
 	output << "<Shape>" << std::endl;
-	geo3dml::TIN* tin = dynamic_cast<geo3dml::TIN*>(geo);
-	if (tin != nullptr) {
+	bool supported = true;
+	if (geo == nullptr) {
+		supported = false;
+	} else if (geo3dml::TIN* tin = dynamic_cast<geo3dml::TIN*>(geo)) {
 		WriteTIN(tin, output);
-	} else {
-		geo3dml::MultiTIN* mTin = dynamic_cast<geo3dml::MultiTIN*>(geo);
-		if (mTin != nullptr) {
-			MultiTIN mTinWriter(nullptr);
-			mTinWriter.Write(mTin, output);
-		} else {
-			geo3dml::LineString* line = dynamic_cast<geo3dml::LineString*>(geo);
-			if (line != nullptr) {
-				WriteLineString(line, output);
-			} else {
-				geo3dml::MultiLineString* mLine = dynamic_cast<geo3dml::MultiLineString*>(geo);
-				if (mLine != nullptr) {
-					WriteMultiLineString(mLine, output);
-				} else {
-					geo3dml::Point* point = dynamic_cast<geo3dml::Point*>(geo);
-					if (point != nullptr) {
-						WritePoint(point, output);
-					} else {
-						geo3dml::Annotation* annotation = dynamic_cast<geo3dml::Annotation*>(geo);
-						if (annotation != nullptr) {
-							WriteAnnotation(annotation, output);
-						} else {
-							geo3dml::MultiPoint* mPoint = dynamic_cast<geo3dml::MultiPoint*>(geo);
-							if (mPoint != nullptr) {
-								WriteMultiPoint(mPoint, output);
-							} else {
-								geo3dml::CornerPointGrid* cornerGrid = dynamic_cast<geo3dml::CornerPointGrid*>(geo);
-								if (cornerGrid != nullptr) {
-									WriteCornerPointGrid(cornerGrid, output);
-								} else {
-									if (v != Schema_1_0) {
-										geo3dml::TriangularPrismVolume* gtpGrid = dynamic_cast<geo3dml::TriangularPrismVolume*>(geo);
-										if (gtpGrid != nullptr) {
-											WriteTriangularPrismVolume(gtpGrid, output);
-										} else {
-											geo3dml::RectifiedGrid* rectGrid = dynamic_cast<geo3dml::RectifiedGrid*>(geo);
-											if (rectGrid != nullptr) {
-												WriteRectifiedGrid(rectGrid, output);
-											} else {
-												geo3dml::TetrahedronVolume* tetraVolume = dynamic_cast<geo3dml::TetrahedronVolume*>(geo);
-												if (tetraVolume != nullptr) {
-													WriteTetrahedronVolume(tetraVolume, output);
-												} else {
-													geo3dml::CuboidVolume* cuboidVolume = dynamic_cast<geo3dml::CuboidVolume*>(geo);
-													if (cuboidVolume != nullptr) {
-														WriteCuboidVolume(cuboidVolume, output);
-													} else {
-														geo3dml::TruncatedRegularGrid* trGrid = dynamic_cast<geo3dml::TruncatedRegularGrid*>(geo);
-														if (trGrid != nullptr) {
-															WriteTruncatedRegularGrid(trGrid, output);
-														}
-													}
-												}
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
+	} else if (geo3dml::MultiTIN* mTin = dynamic_cast<geo3dml::MultiTIN*>(geo)) {
+		MultiTIN mTinWriter(nullptr);
+		mTinWriter.Write(mTin, output);
+		if (!mTinWriter.IsOK()) {
+			SetStatus(false, mTinWriter.Error());
 		}
+	} else if (geo3dml::LineString* line = dynamic_cast<geo3dml::LineString*>(geo)) {
+		WriteLineString(line, output);
+	} else if (geo3dml::MultiLineString* mLine = dynamic_cast<geo3dml::MultiLineString*>(geo)) {
+		WriteMultiLineString(mLine, output);
+	} else if (geo3dml::Point* point = dynamic_cast<geo3dml::Point*>(geo)) {
+		WritePoint(point, output);
+	} else if (geo3dml::Annotation* annotation = dynamic_cast<geo3dml::Annotation*>(geo)) {
+		WriteAnnotation(annotation, output);
+	} else if (geo3dml::MultiPoint* mPoint = dynamic_cast<geo3dml::MultiPoint*>(geo)) {
+		WriteMultiPoint(mPoint, output);
+	} else if (geo3dml::CornerPointGrid* cornerGrid = dynamic_cast<geo3dml::CornerPointGrid*>(geo)) {
+		WriteCornerPointGrid(cornerGrid, output);
+	} else if (v == Schema_1_0) {
+		supported = false;
+	} else if (geo3dml::TriangularPrismVolume* gtpGrid = dynamic_cast<geo3dml::TriangularPrismVolume*>(geo)) {
+		WriteTriangularPrismVolume(gtpGrid, output);
+	} else if (geo3dml::RectifiedGrid* rectGrid = dynamic_cast<geo3dml::RectifiedGrid*>(geo)) {
+		WriteRectifiedGrid(rectGrid, output);
+	} else if (geo3dml::TetrahedronVolume* tetraVolume = dynamic_cast<geo3dml::TetrahedronVolume*>(geo)) {
+		WriteTetrahedronVolume(tetraVolume, output);
+	} else if (geo3dml::CuboidVolume* cuboidVolume = dynamic_cast<geo3dml::CuboidVolume*>(geo)) {
+		WriteCuboidVolume(cuboidVolume, output);
+	} else if (geo3dml::TruncatedRegularGrid* trGrid = dynamic_cast<geo3dml::TruncatedRegularGrid*>(geo)) {
+		WriteTruncatedRegularGrid(trGrid, output);
+	} else {
+		supported = false;
+	}
+	if (!supported) {
+		SetStatus(false, "unsupported geometry type for the schema version");
 	}
 	output << "</Shape>" << std::endl;
 	return IsOK();
@@ -162,7 +136,7 @@ void XMLGeometryWriter::WriteAnnotation(geo3dml::Annotation* annotation, std::os
 	int ptNum = annotation->GetPointCount();
 	for (int i = 0; i < ptNum; ++i) {
 		annotation->GetPointAt(i, x, y, z);
-		output << "<gml:Point gml:id=\"" << i << "\">" << std::endl
+		output << "<gml:Point gml:id=\"" << EscapeXMLAttribute(annotation->GetID() + "-p" + std::to_string(i)) << "\">" << std::endl
 			<< "<gml:pos srsDimension=\"3\">" << x << " " << y << " " << z << "</gml:pos>" << std::endl
 			<< "</gml:Point>" << std::endl;
 	}
@@ -183,7 +157,7 @@ void XMLGeometryWriter::WriteMultiPoint(geo3dml::MultiPoint* mPoint, std::ostrea
 	int ptNum = mPoint->GetPointCount();
 	for (int i = 0; i < ptNum; ++i) {
 		mPoint->GetPointAt(i, x, y, z);
-		output << "<gml:Point gml:id=\"" << i << "\">" << std::endl 
+		output << "<gml:Point gml:id=\"" << EscapeXMLAttribute(mPoint->GetID() + "-p" + std::to_string(i)) << "\">" << std::endl 
 			<< "<gml:pos srsDimension=\"3\">" << x << " " << y << " " << z << "</gml:pos>" << std::endl 
 			<< "</gml:Point>" << std::endl;
 	}
@@ -272,7 +246,7 @@ void XMLGeometryWriter::WriteRectifiedGrid(const geo3dml::RectifiedGrid* grid, s
 	// origin
 	const geo3dml::Point3D& origin = grid->Origin();
 	output << "<gml:origin>" << std::endl
-		<< "<gml:Point>" << origin.x << ' ' << origin.y << ' ' << origin.z << "</gml:Point>" << std::endl
+		<< "<gml:Point><gml:pos srsDimension=\"3\">" << origin.x << ' ' << origin.y << ' ' << origin.z << "</gml:pos></gml:Point>" << std::endl
 		<< "</gml:origin>" << std::endl;
 	// offset vectors
 	geo3dml::Vector3D vectors[3];

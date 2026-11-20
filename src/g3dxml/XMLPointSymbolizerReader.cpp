@@ -66,7 +66,12 @@ bool XMLPointSymbolizerReader::ReadGraphic(xmlTextReaderPtr reader, geo3dml::Poi
 					SetStatus(false, v);
 					break;
 				}
-				toPointSym->SetSize(strtof(v.c_str(), NULL));
+				double size = 0;
+				if (!XMLReaderHelper::ParseDouble(v, size)) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid point symbolizer size: " + v));
+					break;
+				}
+				toPointSym->SetSize(static_cast<float>(size));
 			}
 		}
 		status = xmlTextReaderRead(reader);
