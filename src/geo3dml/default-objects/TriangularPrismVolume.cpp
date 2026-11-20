@@ -21,7 +21,10 @@ int TriangularPrismVolume::GetVertexCount() const {
 }
 
 bool TriangularPrismVolume::GetVertexAt(int i, double& x, double& y, double& z) const {
-    const Point3D& pt = vertices_.at(i);
+    if (i < 0 || i >= static_cast<int>(vertices_.size())) {
+        return false;
+    }
+    const Point3D& pt = vertices_[i];
     x = pt.x;
     y = pt.y;
     z = pt.z;
@@ -29,6 +32,13 @@ bool TriangularPrismVolume::GetVertexAt(int i, double& x, double& y, double& z) 
 }
 
 int TriangularPrismVolume::AppendPrism(int top1, int top2, int top3, int bottom1, int bottom2, int bottom3) {
+    int vertexCount = static_cast<int>(vertices_.size());
+    int indices[6] = { top1, top2, top3, bottom1, bottom2, bottom3 };
+    for (int n = 0; n < 6; ++n) {
+        if (indices[n] < 0 || indices[n] >= vertexCount) {
+            return -1;
+        }
+    }
     Prism prism;
     prism.bottomTriangle.v1 = bottom1;
     prism.bottomTriangle.v2 = bottom2;
@@ -37,7 +47,7 @@ int TriangularPrismVolume::AppendPrism(int top1, int top2, int top3, int bottom1
     prism.topTriangle.v2 = top2;
     prism.topTriangle.v3 = top3;
     prisms_.emplace_back(prism);
-    return prisms_.size() - 1;
+    return static_cast<int>(prisms_.size()) - 1;
 }
 
 int TriangularPrismVolume::GetPrismCount() const {
@@ -45,7 +55,10 @@ int TriangularPrismVolume::GetPrismCount() const {
 }
 
 bool TriangularPrismVolume::GetPrismAt(int i, int& top1, int& top2, int& top3, int& bottom1, int& bottom2, int& bottom3) const {
-    const Prism& prism = prisms_.at(i);
+    if (i < 0 || i >= static_cast<int>(prisms_.size())) {
+        return false;
+    }
+    const Prism& prism = prisms_[i];
     top1 = prism.topTriangle.v1;
     top2 = prism.topTriangle.v2;
     top3 = prism.topTriangle.v3;

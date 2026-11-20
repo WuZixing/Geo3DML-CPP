@@ -20,7 +20,10 @@ int LineString::GetVertexCount() const {
 }
 
 void LineString::GetVertexAt(int i, double& x, double& y, double& z) const {
-    const Point3D& pt = vertices_.at(i);
+    if (i < 0 || i >= static_cast<int>(vertices_.size())) {
+        return;
+    }
+    const Point3D& pt = vertices_[i];
     x = pt.x;
     y = pt.y;
     z = pt.z;

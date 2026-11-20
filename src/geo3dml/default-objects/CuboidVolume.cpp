@@ -21,7 +21,10 @@ int CuboidVolume::GetVertexCount() const {
 }
 
 bool CuboidVolume::GetVertexAt(int i, double& x, double& y, double& z) const {
-    const Point3D& pt = vertices_.at(i);
+    if (i < 0 || i >= static_cast<int>(vertices_.size())) {
+        return false;
+    }
+    const Point3D& pt = vertices_[i];
     x = pt.x;
     y = pt.y;
     z = pt.z;
@@ -29,17 +32,19 @@ bool CuboidVolume::GetVertexAt(int i, double& x, double& y, double& z) const {
 }
 
 int CuboidVolume::AppendCuboid(int v1, int v2, int v3, int v4, int v5, int v6, int v7, int v8) {
+    int vertexCount = static_cast<int>(vertices_.size());
+    int indices[8] = { v1, v2, v3, v4, v5, v6, v7, v8 };
+    for (int n = 0; n < 8; ++n) {
+        if (indices[n] < 0 || indices[n] >= vertexCount) {
+            return -1;
+        }
+    }
     Cuboid cuboid;
-    cuboid.vertexIndices[0] = v1;
-    cuboid.vertexIndices[1] = v2;
-    cuboid.vertexIndices[2] = v3;
-    cuboid.vertexIndices[3] = v4;
-    cuboid.vertexIndices[4] = v5;
-    cuboid.vertexIndices[5] = v6;
-    cuboid.vertexIndices[6] = v7;
-    cuboid.vertexIndices[7] = v8;
+    for (int n = 0; n < 8; ++n) {
+        cuboid.vertexIndices[n] = indices[n];
+    }
     cuboids_.emplace_back(cuboid);
-    return cuboids_.size() - 1;
+    return static_cast<int>(cuboids_.size()) - 1;
 }
 
 int CuboidVolume::GetCuboidCount() const {
@@ -47,7 +52,10 @@ int CuboidVolume::GetCuboidCount() const {
 }
 
 bool CuboidVolume::GetCuboidAt(int i, int& v1, int& v2, int& v3, int& v4, int& v5, int& v6, int& v7, int& v8) const {
-    const Cuboid& cuboid = cuboids_.at(i);
+    if (i < 0 || i >= static_cast<int>(cuboids_.size())) {
+        return false;
+    }
+    const Cuboid& cuboid = cuboids_[i];
     v1 = cuboid.vertexIndices[0];
     v2 = cuboid.vertexIndices[1];
     v3 = cuboid.vertexIndices[2];

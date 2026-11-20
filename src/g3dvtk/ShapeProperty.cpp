@@ -80,6 +80,9 @@ bool ShapeProperty::AddField(const geo3dml::Field& f) {
 }
 
 void ShapeProperty::FillDoubleValue(const std::string& fieldName, int numberOfValues, double v) {
+	if (numberOfValues < 0) {
+		return;
+	}
 	vtkAbstractArray* ary = dataSet_->GetAbstractArray(fieldName.c_str());
 	if (ary == NULL) {
 		vtkSmartPointer<vtkDoubleArray> dataArray = vtkSmartPointer<vtkDoubleArray>::New();
@@ -105,7 +108,7 @@ double ShapeProperty::DoubleValue(const std::string& fieldName, int targetIndex)
 		return 0;
 	}
 	vtkDoubleArray* doubleArray = vtkDoubleArray::SafeDownCast(ary);
-	if (doubleArray != NULL) {
+	if (doubleArray != NULL && targetIndex >= 0 && targetIndex < doubleArray->GetNumberOfTuples()) {
 		return doubleArray->GetValue(targetIndex);
 	} else {
 		return 0;
@@ -125,12 +128,18 @@ ShapeProperty& ShapeProperty::DoubleValue(const std::string& fieldName, int targ
 	if (doubleArray == NULL) {
 		return *this;
 	}
+	if (targetIndex < 0 || targetIndex > doubleArray->GetNumberOfTuples()) {
+		return *this;
+	}
 	doubleArray->InsertValue(targetIndex, v);
 	doubleArray->Modified();
 	return *this;
 }
 
 void ShapeProperty::FillTextValue(const std::string& fieldName, int numberOfValues, const std::string& v) {
+	if (numberOfValues < 0) {
+		return;
+	}
 	vtkStringArray* stringArray = NULL;
 	vtkAbstractArray* ary = dataSet_->GetAbstractArray(fieldName.c_str());
 	if (ary == NULL) {
@@ -157,7 +166,7 @@ std::string ShapeProperty::TextValue(const std::string& fieldName, int targetInd
 		return "";
 	}
 	vtkStringArray* stringArray = vtkStringArray::SafeDownCast(ary);
-	if (stringArray != NULL) {
+	if (stringArray != NULL && targetIndex >= 0 && targetIndex < stringArray->GetNumberOfTuples()) {
 		return stringArray->GetValue(targetIndex);
 	} else {
 		return "";
@@ -177,12 +186,18 @@ ShapeProperty& ShapeProperty::TextValue(const std::string& fieldName, int target
 	if (stringArray == NULL) {
 		return *this;
 	}
+	if (targetIndex < 0 || targetIndex > stringArray->GetNumberOfTuples()) {
+		return *this;
+	}
 	stringArray->InsertValue(targetIndex, v.c_str());
 	stringArray->Modified();
 	return *this;
 }
 
 void ShapeProperty::FillIntValue(const std::string& fieldName, int numberOfValues, int v) {
+	if (numberOfValues < 0) {
+		return;
+	}
 	vtkAbstractArray* ary = dataSet_->GetAbstractArray(fieldName.c_str());
 	if (ary == NULL) {
 		vtkSmartPointer<vtkIntArray> dataArray = vtkSmartPointer<vtkIntArray>::New();
@@ -208,7 +223,7 @@ int ShapeProperty::IntValue(const std::string& fieldName, int targetIndex) const
 		return 0;
 	}
 	vtkIntArray* intArray = vtkIntArray::SafeDownCast(ary);
-	if (intArray != NULL) {
+	if (intArray != NULL && targetIndex >= 0 && targetIndex < intArray->GetNumberOfTuples()) {
 		return intArray->GetValue(targetIndex);
 	} else {
 		return 0;
@@ -228,12 +243,18 @@ ShapeProperty& ShapeProperty::IntValue(const std::string& fieldName, int targetI
 	if (intArray == NULL) {
 		return *this;
 	}
+	if (targetIndex < 0 || targetIndex > intArray->GetNumberOfTuples()) {
+		return *this;
+	}
 	intArray->InsertValue(targetIndex, v);
 	intArray->Modified();
 	return *this;
 }
 
 void ShapeProperty::FillBooleanValue(const std::string& fieldName, int numberOfValues, bool v) {
+	if (numberOfValues < 0) {
+		return;
+	}
 	unsigned char cv = v ? (unsigned char)1 : (unsigned char)0;
 	vtkAbstractArray* ary = dataSet_->GetAbstractArray(fieldName.c_str());
 	if (ary == NULL) {
@@ -260,8 +281,8 @@ bool ShapeProperty::BooleanValue(const std::string& fieldName, int targetIndex) 
 		return false;
 	}
 	vtkUnsignedCharArray* charArray = vtkUnsignedCharArray::SafeDownCast(ary);
-	if (charArray != NULL) {
-		return charArray->GetValue(targetIndex);
+	if (charArray != NULL && targetIndex >= 0 && targetIndex < charArray->GetNumberOfTuples()) {
+		return charArray->GetValue(targetIndex) != 0;
 	} else {
 		return false;
 	}
@@ -280,6 +301,9 @@ ShapeProperty& ShapeProperty::BooleanValue(const std::string& fieldName, int tar
 	if (charArray == NULL) {
 		return *this;
 	}
+	if (targetIndex < 0 || targetIndex > charArray->GetNumberOfTuples()) {
+		return *this;
+	}
 	charArray->InsertValue(targetIndex, v ? (unsigned char)1 : (unsigned char)0);
 	charArray->Modified();
 	return *this;
@@ -287,7 +311,7 @@ ShapeProperty& ShapeProperty::BooleanValue(const std::string& fieldName, int tar
 
 double ShapeProperty::DoubleValue(int fieldIndex, int targetIndex) const {
 	std::string fieldName;
-	if (fieldIndex < GetFieldCount()) {
+	if (fieldIndex >= 0 && fieldIndex < GetFieldCount()) {
 		fieldName = GetFieldAt(fieldIndex).Name();
 	} else {
 		fieldName = GetTemporaryNameOfField(fieldIndex);
@@ -296,8 +320,11 @@ double ShapeProperty::DoubleValue(int fieldIndex, int targetIndex) const {
 }
 
 ShapeProperty& ShapeProperty::DoubleValue(int fieldIndex, int targetIndex, double v) {
+	if (fieldIndex < 0) {
+		return *this;
+	}
 	std::string fieldName;
-	if (fieldIndex < GetFieldCount()) {
+	if (fieldIndex >= 0 && fieldIndex < GetFieldCount()) {
 		fieldName = GetFieldAt(fieldIndex).Name();
 	} else {
 		fieldName = GetTemporaryNameOfField(fieldIndex);
@@ -307,7 +334,7 @@ ShapeProperty& ShapeProperty::DoubleValue(int fieldIndex, int targetIndex, doubl
 
 std::string ShapeProperty::TextValue(int fieldIndex, int targetIndex) const {
 	std::string fieldName;
-	if (fieldIndex < GetFieldCount()) {
+	if (fieldIndex >= 0 && fieldIndex < GetFieldCount()) {
 		fieldName = GetFieldAt(fieldIndex).Name();
 	} else {
 		fieldName = GetTemporaryNameOfField(fieldIndex);
@@ -316,8 +343,11 @@ std::string ShapeProperty::TextValue(int fieldIndex, int targetIndex) const {
 }
 
 ShapeProperty& ShapeProperty::TextValue(int fieldIndex, int targetIndex, const std::string& v) {
+	if (fieldIndex < 0) {
+		return *this;
+	}
 	std::string fieldName;
-	if (fieldIndex < GetFieldCount()) {
+	if (fieldIndex >= 0 && fieldIndex < GetFieldCount()) {
 		fieldName = GetFieldAt(fieldIndex).Name();
 	} else {
 		fieldName = GetTemporaryNameOfField(fieldIndex);
@@ -327,7 +357,7 @@ ShapeProperty& ShapeProperty::TextValue(int fieldIndex, int targetIndex, const s
 
 int ShapeProperty::IntValue(int fieldIndex, int targetIndex) const {
 	std::string fieldName;
-	if (fieldIndex < GetFieldCount()) {
+	if (fieldIndex >= 0 && fieldIndex < GetFieldCount()) {
 		fieldName = GetFieldAt(fieldIndex).Name();
 	} else {
 		fieldName = GetTemporaryNameOfField(fieldIndex);
@@ -336,8 +366,11 @@ int ShapeProperty::IntValue(int fieldIndex, int targetIndex) const {
 }
 
 ShapeProperty& ShapeProperty::IntValue(int fieldIndex, int targetIndex, int v) {
+	if (fieldIndex < 0) {
+		return *this;
+	}
 	std::string fieldName;
-	if (fieldIndex < GetFieldCount()) {
+	if (fieldIndex >= 0 && fieldIndex < GetFieldCount()) {
 		fieldName = GetFieldAt(fieldIndex).Name();
 	} else {
 		fieldName = GetTemporaryNameOfField(fieldIndex);
@@ -347,7 +380,7 @@ ShapeProperty& ShapeProperty::IntValue(int fieldIndex, int targetIndex, int v) {
 
 bool ShapeProperty::BooleanValue(int fieldIndex, int targetIndex) const {
 	std::string fieldName;
-	if (fieldIndex < GetFieldCount()) {
+	if (fieldIndex >= 0 && fieldIndex < GetFieldCount()) {
 		fieldName = GetFieldAt(fieldIndex).Name();
 	} else {
 		fieldName = GetTemporaryNameOfField(fieldIndex);
@@ -356,8 +389,11 @@ bool ShapeProperty::BooleanValue(int fieldIndex, int targetIndex) const {
 }
 
 ShapeProperty& ShapeProperty::BooleanValue(int fieldIndex, int targetIndex, bool v) {
+	if (fieldIndex < 0) {
+		return *this;
+	}
 	std::string fieldName;
-	if (fieldIndex < GetFieldCount()) {
+	if (fieldIndex >= 0 && fieldIndex < GetFieldCount()) {
 		fieldName = GetFieldAt(fieldIndex).Name();
 	} else {
 		fieldName = GetTemporaryNameOfField(fieldIndex);
@@ -367,7 +403,7 @@ ShapeProperty& ShapeProperty::BooleanValue(int fieldIndex, int targetIndex, bool
 
 int ShapeProperty::GetValueCount(int fieldIndex) const {
 	std::string fieldName;
-	if (fieldIndex < GetFieldCount()) {
+	if (fieldIndex >= 0 && fieldIndex < GetFieldCount()) {
 		fieldName = GetFieldAt(fieldIndex).Name();
 	} else {
 		fieldName = GetTemporaryNameOfField(fieldIndex);

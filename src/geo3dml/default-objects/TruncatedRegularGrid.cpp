@@ -21,7 +21,10 @@ int TruncatedRegularGrid::GetVertexCount() const {
 }
 
 bool TruncatedRegularGrid::GetVertexAt(int i, double& x, double& y, double& z) const {
-    const Point3D& pt = vertices_.at(i);
+    if (i < 0 || i >= static_cast<int>(vertices_.size())) {
+        return false;
+    }
+    const Point3D& pt = vertices_[i];
     x = pt.x;
     y = pt.y;
     z = pt.z;
@@ -29,10 +32,19 @@ bool TruncatedRegularGrid::GetVertexAt(int i, double& x, double& y, double& z) c
 }
 
 int TruncatedRegularGrid::AppendFace(const std::list<int>& vertices) {
+    if (vertices.size() < 3) {
+        return -1;
+    }
+    int vertexCount = static_cast<int>(vertices_.size());
+    for (int v : vertices) {
+        if (v < 0 || v >= vertexCount) {
+            return -1;
+        }
+    }
     Face face;
     face.vertices = vertices;
     faces_.emplace_back(face);
-    return faces_.size() - 1;
+    return static_cast<int>(faces_.size()) - 1;
 }
 
 int TruncatedRegularGrid::GetFaceCount() const {
@@ -40,19 +52,36 @@ int TruncatedRegularGrid::GetFaceCount() const {
 }
 
 bool TruncatedRegularGrid::GetFaceAt(int i, std::list<int>& vertices) const {
-    const Face& face = faces_.at(i);
-    vertices = face.vertices;
+    if (i < 0 || i >= static_cast<int>(faces_.size())) {
+        return false;
+    }
+    vertices = faces_[i].vertices;
     return true;
 }
 
 int TruncatedRegularGrid::AppendCell(const std::list<int>& faces, int i, int j, int k) {
+    if (faces.size() < 4) {
+        return -1;
+    }
+    int faceCount = static_cast<int>(faces_.size());
+    int vertexCount = static_cast<int>(vertices_.size());
+    for (int faceIndex : faces) {
+        if (faceIndex < 0 || faceIndex >= faceCount) {
+            return -1;
+        }
+        for (int v : faces_[faceIndex].vertices) {
+            if (v < 0 || v >= vertexCount) {
+                return -1;
+            }
+        }
+    }
     Cell cell;
     cell.faces = faces;
     cell.i = i;
     cell.j = j;
     cell.k = k;
     cells_.emplace_back(cell);
-    return cells_.size() - 1;
+    return static_cast<int>(cells_.size()) - 1;
 }
 
 int TruncatedRegularGrid::GetCellCount() const {
@@ -60,7 +89,10 @@ int TruncatedRegularGrid::GetCellCount() const {
 }
 
 bool TruncatedRegularGrid::GetCellAt(int n, std::list<int>& faces, int& i, int& j, int& k) const {
-    const Cell& cell = cells_.at(n);
+    if (n < 0 || n >= static_cast<int>(cells_.size())) {
+        return false;
+    }
+    const Cell& cell = cells_[n];
     faces = cell.faces;
     i = cell.i;
     j = cell.j;

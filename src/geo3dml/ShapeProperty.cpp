@@ -119,7 +119,11 @@ int ShapeProperty::GetFieldCount() const {
 }
 
 const Field& ShapeProperty::GetFieldAt(int i) const {
-	return fields_.at(i);
+	static const Field emptyField;
+	if (i < 0 || i >= static_cast<int>(fields_.size())) {
+		return emptyField;
+	}
+	return fields_[i];
 }
 
 Field ShapeProperty::GetField(const std::string& name) const {
@@ -147,6 +151,9 @@ int ShapeProperty::GetFieldIndex(const std::string& name) const {
 }
 
 bool ShapeProperty::CheckOrAddFieldAndFillDefaultValues(const Field& field, int numberOfValues, double defaultDouble, int defaultInt, bool defaultBool, const std::string& defaultText) {
+	if (numberOfValues < 0) {
+		return false;
+	}
 	const geo3dml::Field& existingField = GetField(field.Name());
 	if (existingField.DataType() != geo3dml::Field::Unknown) {
 		if (existingField.DataType() == field.DataType()) {

@@ -1,5 +1,6 @@
 // UTF-8编码
 #include "CornerPointGrid.h"
+#include <climits>
 
 using namespace geo3dml::geometry;
 
@@ -24,13 +25,21 @@ bool CornerPointGrid::Init(int dimI, int dimJ, int dimK) {
     if (dimI < 1 || dimJ < 1 || dimK < 1) {
         return false;
     }
+    const int maxDim = 100000;
+    const long long maxCellCount = 10000000;
+    long long cellCount = static_cast<long long>(dimI) * dimJ * dimK;
+    long long pillarCount = (static_cast<long long>(dimI) + 1) * (dimJ + 1);
+    if (dimI > maxDim || dimJ > maxDim || dimK > maxDim || cellCount > maxCellCount || pillarCount > INT_MAX) {
+        return false;
+    }
     dimI_ = dimI;
     dimJ_ = dimJ;
     dimK_ = dimK;
     // 一共有 (dimI + 1) * (dimJ + 1)条Pillar。
-    pillars_.reserve((dimI + 1) * (dimJ + 1));
+    pillars_.clear();
+    pillars_.reserve(static_cast<size_t>(pillarCount));
     // 一共有 dimI * dimJ * dimK 个体元。
-    cells_.resize(dimI * dimJ * dimK);
+    cells_.assign(static_cast<size_t>(cellCount), Cell());
     return true;
 }
 
@@ -64,18 +73,30 @@ void CornerPointGrid::AddNextCell(
     DoubleArrayToPoint(topBackLeft, cell.corners[6]);
     DoubleArrayToPoint(topBackRight, cell.corners[7]);
     cell.isValid = isValid;
+    if (i < 0 || i >= dimI_ || j < 0 || j >= dimJ_ || k < 0 || k >= dimK_) {
+        return;
+    }
     int cellIndex = GetCellIndex(i, j, k);
     cells_[cellIndex] = cell;
 }
 
 void CornerPointGrid::SetCellValidation(int i, int j, int k, bool beValid) {
+    if (i < 0 || i >= dimI_ || j < 0 || j >= dimJ_ || k < 0 || k >= dimK_) {
+        return;
+    }
     int cellIndex = GetCellIndex(i, j, k);
     cells_[cellIndex].isValid = beValid;
 }
 
 void CornerPointGrid::GetPillarAt(int i, int j, double headPos[3], double tailPos[3]) const {
+    if (i < 0 || i > dimI_ || j < 0 || j > dimJ_) {
+        return;
+    }
     int pillarIndex = j * (dimI_ + 1) + i;
-    const Pillar& pillar = pillars_.at(pillarIndex);
+    if (pillarIndex >= static_cast<int>(pillars_.size())) {
+        return;
+    }
+    const Pillar& pillar = pillars_[pillarIndex];
     PointToDoubleArray(pillar.head, headPos);
     PointToDoubleArray(pillar.tail, tailPos);
 }
@@ -86,8 +107,11 @@ void CornerPointGrid::GetCellAt(int i, int j, int k,
     double topFrontLeft[3], double topFrontRight[3],
     double topBackLeft[3], double topBackRight[3],
     bool& isValid) const {
+    if (i < 0 || i >= dimI_ || j < 0 || j >= dimJ_ || k < 0 || k >= dimK_) {
+        return;
+    }
     int cellIndex = GetCellIndex(i, j, k);
-    const Cell& cell = cells_.at(cellIndex);
+    const Cell& cell = cells_[cellIndex];
     PointToDoubleArray(cell.corners[0], bottomFrontLeft);
     PointToDoubleArray(cell.corners[1], bottomFrontRight);
     PointToDoubleArray(cell.corners[2], bottomBackLeft);
@@ -102,6 +126,9 @@ void CornerPointGrid::GetCellAt(int i, int j, int k,
 geo3dml::Box3D CornerPointGrid::GetMinimumBoundingRectangle() const {
     geo3dml::Box3D box;
     for (auto citor = cells_.cbegin(); citor != cells_.cend(); ++citor) {
+        if (!citor->isValid) {
+            continue;
+        }
         for (int n = 0; n < 8; ++n) {
             box.ExtendWith(citor->corners[n]);
         }

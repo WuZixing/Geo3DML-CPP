@@ -20,7 +20,10 @@ int MultiPoint::GetPointCount() const {
 }
 
 void MultiPoint::GetPointAt(int i, double& x, double& y, double& z) const {
-    const auto& pt = points_.at(i);
+    if (i < 0 || i >= static_cast<int>(points_.size())) {
+        return;
+    }
+    const auto& pt = points_[i];
     x = pt.x;
     y = pt.y;
     z = pt.z;

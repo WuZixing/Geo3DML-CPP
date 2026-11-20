@@ -21,7 +21,10 @@ int TetrahedronVolume::GetVertexCount() const {
 }
 
 bool TetrahedronVolume::GetVertexAt(int i, double& x, double& y, double& z) const {
-    const Point3D& pt = vertices_.at(i);
+    if (i < 0 || i >= static_cast<int>(vertices_.size())) {
+        return false;
+    }
+    const Point3D& pt = vertices_[i];
     x = pt.x;
     y = pt.y;
     z = pt.z;
@@ -29,8 +32,13 @@ bool TetrahedronVolume::GetVertexAt(int i, double& x, double& y, double& z) cons
 }
 
 int TetrahedronVolume::AppendTetrahedron(int v1, int v2, int v3, int v4) {
+    int vertexCount = static_cast<int>(vertices_.size());
+    if (v1 < 0 || v1 >= vertexCount || v2 < 0 || v2 >= vertexCount
+        || v3 < 0 || v3 >= vertexCount || v4 < 0 || v4 >= vertexCount) {
+        return -1;
+    }
     cells_.emplace_back(Tetrahedron(v1, v2, v3, v4));
-    return cells_.size() - 1;
+    return static_cast<int>(cells_.size()) - 1;
 }
 
 int TetrahedronVolume::GetTetrahedronCount() const {
@@ -38,7 +46,10 @@ int TetrahedronVolume::GetTetrahedronCount() const {
 }
 
 bool TetrahedronVolume::GetTetrahedronAt(int i, int& v1, int& v2, int& v3, int& v4) const {
-    const Tetrahedron& cell = cells_.at(i);
+    if (i < 0 || i >= static_cast<int>(cells_.size())) {
+        return false;
+    }
+    const Tetrahedron& cell = cells_[i];
     v1 = cell.v1;
     v2 = cell.v2;
     v3 = cell.v3;

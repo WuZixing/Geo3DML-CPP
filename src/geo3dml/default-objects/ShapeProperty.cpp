@@ -12,6 +12,9 @@ ShapeProperty::~ShapeProperty() {
 }
 
 void ShapeProperty::FillDoubleValue(const std::string& fieldName, int numberOfValues, double v) {
+    if (numberOfValues < 0) {
+        return;
+    }
     Field field = GetField(fieldName);
     if (field.DataType() != Field::ValueType::Double) {
         return;
@@ -36,6 +39,9 @@ geo3dml::ShapeProperty& ShapeProperty::DoubleValue(const std::string& fieldName,
 }
 
 void ShapeProperty::FillTextValue(const std::string& fieldName, int numberOfValues, const std::string& v) {
+    if (numberOfValues < 0) {
+        return;
+    }
     Field field = GetField(fieldName);
     if (field.DataType() != Field::ValueType::Text && field.DataType() != Field::ValueType::Category) {
         return;
@@ -60,6 +66,9 @@ geo3dml::ShapeProperty& ShapeProperty::TextValue(const std::string& fieldName, i
 }
 
 void ShapeProperty::FillIntValue(const std::string& fieldName, int numberOfValues, int v) {
+    if (numberOfValues < 0) {
+        return;
+    }
     Field field = GetField(fieldName);
     if (field.DataType() != Field::ValueType::Integer) {
         return;
@@ -84,6 +93,9 @@ geo3dml::ShapeProperty& ShapeProperty::IntValue(const std::string& fieldName, in
 }
 
 void ShapeProperty::FillBooleanValue(const std::string& fieldName, int numberOfValues, bool v) {
+    if (numberOfValues < 0) {
+        return;
+    }
     Field field = GetField(fieldName);
     if (field.DataType() != Field::ValueType::Boolean) {
         return;
@@ -108,8 +120,11 @@ geo3dml::ShapeProperty& ShapeProperty::BooleanValue(const std::string& fieldName
 }
 
 double ShapeProperty::DoubleValue(int fieldIndex, int targetIndex) const {
+    if (fieldIndex < 0 || targetIndex < 0) {
+        return 0;
+    }
     auto citor = doubleFields_.find(fieldIndex);
-    if (citor != doubleFields_.cend()) {
+    if (citor != doubleFields_.cend() && targetIndex < static_cast<int>(citor->second.size())) {
         return citor->second[targetIndex];
     } else {
         return 0;
@@ -117,14 +132,19 @@ double ShapeProperty::DoubleValue(int fieldIndex, int targetIndex) const {
 }
 
 geo3dml::ShapeProperty& ShapeProperty::DoubleValue(int fieldIndex, int targetIndex, double v) {
+    if (fieldIndex < 0 || targetIndex < 0) {
+        return *this;
+    }
     auto itor = doubleFields_.find(fieldIndex);
     if (itor == doubleFields_.end()) {
-        doubleFields_[fieldIndex] = std::vector<double>(targetIndex + 1, v);
+        if (targetIndex == 0) {
+            doubleFields_[fieldIndex] = std::vector<double>(1, v);
+        }
     } else {
         // 只允许向当前数组末尾添加元素。
-        if (targetIndex < itor->second.size()) {
+        if (targetIndex < static_cast<int>(itor->second.size())) {
             itor->second[targetIndex] = v;
-        } else if (targetIndex == itor->second.size()){
+        } else if (targetIndex == static_cast<int>(itor->second.size())){
             itor->second.push_back(v);
         }
     }
@@ -132,8 +152,11 @@ geo3dml::ShapeProperty& ShapeProperty::DoubleValue(int fieldIndex, int targetInd
 }
 
 std::string ShapeProperty::TextValue(int fieldIndex, int targetIndex) const {
+    if (fieldIndex < 0 || targetIndex < 0) {
+        return std::string();
+    }
     auto citor = textFields_.find(fieldIndex);
-    if (citor != textFields_.cend()) {
+    if (citor != textFields_.cend() && targetIndex < static_cast<int>(citor->second.size())) {
         return citor->second[targetIndex];
     } else {
         return std::string();
@@ -141,13 +164,18 @@ std::string ShapeProperty::TextValue(int fieldIndex, int targetIndex) const {
 }
 
 geo3dml::ShapeProperty& ShapeProperty::TextValue(int fieldIndex, int targetIndex, const std::string& v) {
+    if (fieldIndex < 0 || targetIndex < 0) {
+        return *this;
+    }
     auto itor = textFields_.find(fieldIndex);
     if (itor == textFields_.end()) {
-        textFields_[fieldIndex] = std::vector<std::string>(targetIndex + 1, v);
+        if (targetIndex == 0) {
+            textFields_[fieldIndex] = std::vector<std::string>(1, v);
+        }
     } else {
-        if (targetIndex < itor->second.size()) {
+        if (targetIndex < static_cast<int>(itor->second.size())) {
             itor->second[targetIndex] = v;
-        } else if (targetIndex == itor->second.size()) {
+        } else if (targetIndex == static_cast<int>(itor->second.size())) {
             itor->second.emplace_back(v);
         }
     }
@@ -155,8 +183,11 @@ geo3dml::ShapeProperty& ShapeProperty::TextValue(int fieldIndex, int targetIndex
 }
 
 int ShapeProperty::IntValue(int fieldIndex, int targetIndex) const {
+    if (fieldIndex < 0 || targetIndex < 0) {
+        return 0;
+    }
     auto citor = intFields_.find(fieldIndex);
-    if (citor != intFields_.cend()) {
+    if (citor != intFields_.cend() && targetIndex < static_cast<int>(citor->second.size())) {
         return citor->second[targetIndex];
     } else {
         return 0;
@@ -164,13 +195,18 @@ int ShapeProperty::IntValue(int fieldIndex, int targetIndex) const {
 }
 
 geo3dml::ShapeProperty& ShapeProperty::IntValue(int fieldIndex, int targetIndex, int v) {
+    if (fieldIndex < 0 || targetIndex < 0) {
+        return *this;
+    }
     auto itor = intFields_.find(fieldIndex);
     if (itor == intFields_.end()) {
-        intFields_[fieldIndex] = std::vector<int>(targetIndex + 1, v);
+        if (targetIndex == 0) {
+            intFields_[fieldIndex] = std::vector<int>(1, v);
+        }
     } else {
-        if (targetIndex < itor->second.size()) {
+        if (targetIndex < static_cast<int>(itor->second.size())) {
             itor->second[targetIndex] = v;
-        } else if (targetIndex == itor->second.size()) {
+        } else if (targetIndex == static_cast<int>(itor->second.size())) {
             itor->second.push_back(v);
         }
     }
@@ -178,8 +214,11 @@ geo3dml::ShapeProperty& ShapeProperty::IntValue(int fieldIndex, int targetIndex,
 }
 
 bool ShapeProperty::BooleanValue(int fieldIndex, int targetIndex) const {
+    if (fieldIndex < 0 || targetIndex < 0) {
+        return false;
+    }
     auto citor = boolFields_.find(fieldIndex);
-    if (citor != boolFields_.cend()) {
+    if (citor != boolFields_.cend() && targetIndex < static_cast<int>(citor->second.size())) {
         return citor->second[targetIndex];
     } else {
         return false;
@@ -187,13 +226,18 @@ bool ShapeProperty::BooleanValue(int fieldIndex, int targetIndex) const {
 }
 
 geo3dml::ShapeProperty& ShapeProperty::BooleanValue(int fieldIndex, int targetIndex, bool v) {
+    if (fieldIndex < 0 || targetIndex < 0) {
+        return *this;
+    }
     auto itor = boolFields_.find(fieldIndex);
     if (itor == boolFields_.end()) {
-        boolFields_[fieldIndex] = std::vector<bool>(targetIndex + 1, v);
+        if (targetIndex == 0) {
+            boolFields_[fieldIndex] = std::vector<bool>(1, v);
+        }
     } else {
-        if (targetIndex < itor->second.size()) {
+        if (targetIndex < static_cast<int>(itor->second.size())) {
             itor->second[targetIndex] = v;
-        } else if (targetIndex == itor->second.size()){
+        } else if (targetIndex == static_cast<int>(itor->second.size())){
             itor->second.push_back(v);
         }
     }
@@ -201,6 +245,9 @@ geo3dml::ShapeProperty& ShapeProperty::BooleanValue(int fieldIndex, int targetIn
 }
 
 int ShapeProperty::GetValueCount(int fieldIndex) const {
+    if (fieldIndex < 0 || fieldIndex >= GetFieldCount()) {
+        return 0;
+    }
     const Field& field = GetFieldAt(fieldIndex);
     switch (field.DataType()) {
     case Field::ValueType::Integer: {

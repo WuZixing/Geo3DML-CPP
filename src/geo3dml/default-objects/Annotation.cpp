@@ -12,10 +12,17 @@ Annotation::~Annotation() {
 }
 
 void Annotation::SetLabelOfPointAt(int i, const std::string& s) {
+    if (i < 0 || i >= static_cast<int>(notes_.size())) {
+        return;
+    }
     notes_[i].label_ = s;
 }
 
 const std::string& Annotation::GetLabelOfPointAt(int i) const {
+    static const std::string emptyLabel;
+    if (i < 0 || i >= static_cast<int>(notes_.size())) {
+        return emptyLabel;
+    }
     return notes_[i].label_;
 }
 
@@ -32,7 +39,10 @@ int Annotation::GetPointCount() const {
 }
 
 void Annotation::GetPointAt(int i, double& x, double& y, double& z) const {
-    const Note& note = notes_.at(i);
+    if (i < 0 || i >= static_cast<int>(notes_.size())) {
+        return;
+    }
+    const Note& note = notes_[i];
     x = note.pt.x;
     y = note.pt.y;
     z = note.pt.z;
