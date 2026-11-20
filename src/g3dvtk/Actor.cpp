@@ -25,9 +25,7 @@
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
 #include <vtkTexture.h>
-#include <vtkTextureMapToCylinder.h>
 #include <vtkTextureMapToPlane.h>
-#include <vtkTextureMapToSphere.h>
 #include <vtkTransformFilter.h>
 
 using namespace g3dvtk;
@@ -44,6 +42,7 @@ Actor::~Actor() {
 void Actor::BindGeometry(geo3dml::Feature* feature, geo3dml::Geometry* geo, geo3dml::Symbolizer* sym) {
 	bindingFeature_ = feature;
 	bindingGeometry_ = geo;
+	vtkProp_ = nullptr;
 	if (bindingGeometry_ == nullptr) {
 		return;
 	}
@@ -110,63 +109,99 @@ void Actor::BindGeometry(geo3dml::Feature* feature, geo3dml::Geometry* geo, geo3
 				mapper->StaticOn();
 				vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 				actor->SetMapper(mapper);
-				SetRandomRenderOption(actor->GetProperty());
+				geo3dml::SurfaceSymbolizer* surfaceSymbolizer = dynamic_cast<geo3dml::SurfaceSymbolizer*>(sym);
+				if (surfaceSymbolizer != nullptr) {
+					ConfigBySurfaceSymbolizer(surfaceSymbolizer, actor->GetProperty());
+				} else {
+					SetRandomRenderOption(actor->GetProperty());
+				}
 				vtkProp_ = actor;
 			} else {
 				g3dvtk::TriangularPrismVolume* gtp = dynamic_cast<g3dvtk::TriangularPrismVolume*>(bindingGeometry_);
 				if (gtp != nullptr) {
 					vtkSmartPointer<vtkDataSetMapper> mapper = vtkSmartPointer<vtkDataSetMapper>::New();
 					mapper->SetInputData(gtp->GetVolumeData());
+					mapper->Update();
 					mapper->StaticOn();
 					vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 					actor->SetMapper(mapper);
-					SetRandomRenderOption(actor->GetProperty());
+					geo3dml::SurfaceSymbolizer* surfaceSymbolizer = dynamic_cast<geo3dml::SurfaceSymbolizer*>(sym);
+					if (surfaceSymbolizer != nullptr) {
+						ConfigBySurfaceSymbolizer(surfaceSymbolizer, actor->GetProperty());
+					} else {
+						SetRandomRenderOption(actor->GetProperty());
+					}
 					vtkProp_ = actor;
 				} else {
 					g3dvtk::CornerPointGrid* grid = dynamic_cast<g3dvtk::CornerPointGrid*>(bindingGeometry_);
 					if (grid != nullptr) {
 						vtkSmartPointer<vtkDataSetMapper> mapper = vtkSmartPointer<vtkDataSetMapper>::New();
 						mapper->SetInputData(grid->GetStructuredGrid());
+						mapper->Update();
 						mapper->StaticOn();
 						vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 						actor->SetMapper(mapper);
-						SetRandomRenderOption(actor->GetProperty());
+						geo3dml::SurfaceSymbolizer* surfaceSymbolizer = dynamic_cast<geo3dml::SurfaceSymbolizer*>(sym);
+						if (surfaceSymbolizer != nullptr) {
+							ConfigBySurfaceSymbolizer(surfaceSymbolizer, actor->GetProperty());
+						} else {
+							SetRandomRenderOption(actor->GetProperty());
+						}
 						vtkProp_ = actor;
 					} else {
 						g3dvtk::TetrahedronVolume* tetraVolume = dynamic_cast<g3dvtk::TetrahedronVolume*>(bindingGeometry_);
 						if (tetraVolume != nullptr) {
 							vtkSmartPointer<vtkDataSetMapper> mapper = vtkSmartPointer<vtkDataSetMapper>::New();
 							mapper->SetInputData(tetraVolume->GetVolumeData());
+							mapper->Update();
 							mapper->StaticOn();
 							vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 							actor->SetMapper(mapper);
-							SetRandomRenderOption(actor->GetProperty());
+							geo3dml::SurfaceSymbolizer* surfaceSymbolizer = dynamic_cast<geo3dml::SurfaceSymbolizer*>(sym);
+							if (surfaceSymbolizer != nullptr) {
+								ConfigBySurfaceSymbolizer(surfaceSymbolizer, actor->GetProperty());
+							} else {
+								SetRandomRenderOption(actor->GetProperty());
+							}
 							vtkProp_ = actor;
 						} else {
 							g3dvtk::CuboidVolume* cuboidVolume = dynamic_cast<g3dvtk::CuboidVolume*>(bindingGeometry_);
 							if (cuboidVolume != nullptr) {
 								vtkSmartPointer<vtkDataSetMapper> mapper = vtkSmartPointer<vtkDataSetMapper>::New();
 								mapper->SetInputData(cuboidVolume->GetVolumeData());
+								mapper->Update();
 								mapper->StaticOn();
 								vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 								actor->SetMapper(mapper);
-								SetRandomRenderOption(actor->GetProperty());
+								geo3dml::SurfaceSymbolizer* surfaceSymbolizer = dynamic_cast<geo3dml::SurfaceSymbolizer*>(sym);
+								if (surfaceSymbolizer != nullptr) {
+									ConfigBySurfaceSymbolizer(surfaceSymbolizer, actor->GetProperty());
+								} else {
+									SetRandomRenderOption(actor->GetProperty());
+								}
 								vtkProp_ = actor;
 							} else {
 								g3dvtk::TruncatedRegularGrid* trGrid = dynamic_cast<g3dvtk::TruncatedRegularGrid*>(bindingGeometry_);
 								if (trGrid != nullptr) {
 									vtkSmartPointer<vtkDataSetMapper> mapper = vtkSmartPointer<vtkDataSetMapper>::New();
 									mapper->SetInputData(trGrid->GetVolumeData());
+									mapper->Update();
 									mapper->StaticOn();
 									vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 									actor->SetMapper(mapper);
-									SetRandomRenderOption(actor->GetProperty());
+									geo3dml::SurfaceSymbolizer* surfaceSymbolizer = dynamic_cast<geo3dml::SurfaceSymbolizer*>(sym);
+									if (surfaceSymbolizer != nullptr) {
+										ConfigBySurfaceSymbolizer(surfaceSymbolizer, actor->GetProperty());
+									} else {
+										SetRandomRenderOption(actor->GetProperty());
+									}
 									vtkProp_ = actor;
 								} else {
 									g3dvtk::LineString* lineString = dynamic_cast<g3dvtk::LineString*>(bindingGeometry_);
 									if (lineString != nullptr) {
 										vtkSmartPointer<vtkDataSetMapper> mapper = vtkSmartPointer<vtkDataSetMapper>::New();
 										mapper->SetInputData(lineString->GetPolyData());
+										mapper->Update();
 										mapper->StaticOn();
 										vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 										actor->SetMapper(mapper);
@@ -182,6 +217,7 @@ void Actor::BindGeometry(geo3dml::Feature* feature, geo3dml::Geometry* geo, geo3
 										if (mLineString != nullptr) {
 											vtkSmartPointer<vtkDataSetMapper> mapper = vtkSmartPointer<vtkDataSetMapper>::New();
 											mapper->SetInputData(mLineString->GetPolyData());
+											mapper->Update();
 											mapper->StaticOn();
 											vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 											actor->SetMapper(mapper);
@@ -197,6 +233,7 @@ void Actor::BindGeometry(geo3dml::Feature* feature, geo3dml::Geometry* geo, geo3
 											if (point != nullptr) {
 												vtkSmartPointer<vtkDataSetMapper> mapper = vtkSmartPointer<vtkDataSetMapper>::New();
 												mapper->SetInputData(point->GetPolyData());
+												mapper->Update();
 												mapper->StaticOn();
 												vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 												actor->SetMapper(mapper);
@@ -220,6 +257,7 @@ void Actor::BindGeometry(geo3dml::Feature* feature, geo3dml::Geometry* geo, geo3
 													if (mPoint != nullptr) {
 														vtkSmartPointer<vtkDataSetMapper> mapper = vtkSmartPointer<vtkDataSetMapper>::New();
 														mapper->SetInputData(mPoint->GetPolyData());
+														mapper->Update();
 														mapper->StaticOn();
 														vtkSmartPointer<vtkOpenGLActor> actor = vtkSmartPointer<vtkOpenGLActor>::New();
 														actor->SetMapper(mapper);
@@ -271,44 +309,29 @@ geo3dml::Symbolizer* Actor::MakeSymbozier() const {
 	}
 	vtkActor* actor = vtkActor::SafeDownCast(vtkProp_);
 	g3dvtk::ObjectFactory g3dFactory;
-	g3dvtk::TIN* tin = dynamic_cast<g3dvtk::TIN*>(bindingGeometry_);
-	if (tin != nullptr) {
+	if (dynamic_cast<g3dvtk::TIN*>(bindingGeometry_) != nullptr
+		|| dynamic_cast<g3dvtk::MultiTIN*>(bindingGeometry_) != nullptr
+		|| dynamic_cast<g3dvtk::RectifiedGrid*>(bindingGeometry_) != nullptr
+		|| dynamic_cast<g3dvtk::TriangularPrismVolume*>(bindingGeometry_) != nullptr
+		|| dynamic_cast<g3dvtk::CornerPointGrid*>(bindingGeometry_) != nullptr
+		|| dynamic_cast<g3dvtk::TetrahedronVolume*>(bindingGeometry_) != nullptr
+		|| dynamic_cast<g3dvtk::CuboidVolume*>(bindingGeometry_) != nullptr
+		|| dynamic_cast<g3dvtk::TruncatedRegularGrid*>(bindingGeometry_) != nullptr) {
 		geo3dml::SurfaceSymbolizer* surfaceSym = g3dFactory.NewSurfaceSymbolizer();
 		ToSurfaceSymbolizer(actor->GetProperty(), surfaceSym);
 		return surfaceSym;
-	} else {
-		g3dvtk::CornerPointGrid* grid = dynamic_cast<g3dvtk::CornerPointGrid*>(bindingGeometry_);
-		if (grid != nullptr) {
-			return nullptr;
-		} else {
-			g3dvtk::LineString* lineString = dynamic_cast<g3dvtk::LineString*>(bindingGeometry_);
-			if (lineString != nullptr) {
-				geo3dml::LineSymbolizer* lineSym = g3dFactory.NewLineSymbolizer();
-				ToLineSymbolizer(actor->GetProperty(), lineSym);
-				return lineSym;
-			} else {
-                g3dvtk::MultiLineString* mLineString = dynamic_cast<g3dvtk::MultiLineString*>(bindingGeometry_);
-				if (mLineString != nullptr) {
-					geo3dml::LineSymbolizer* lineSym = g3dFactory.NewLineSymbolizer();
-					ToLineSymbolizer(actor->GetProperty(), lineSym);
-					return lineSym;
-				} else {
-					g3dvtk::Point* point = dynamic_cast<g3dvtk::Point*>(bindingGeometry_);
-					if (point != nullptr) {
-						geo3dml::PointSymbolizer* pointSym = g3dFactory.NewPointSymbolizer();
-						ToPointSymbolizer(actor->GetProperty(), pointSym);
-						return pointSym;
-					} else {
-						g3dvtk::MultiPoint* mPoint = dynamic_cast<g3dvtk::MultiPoint*>(bindingGeometry_);
-						if (mPoint != nullptr) {
-							geo3dml::PointSymbolizer* pointSym = g3dFactory.NewPointSymbolizer();
-							ToPointSymbolizer(actor->GetProperty(), pointSym);
-							return pointSym;
-						}
-					}
-				}
-			}
-		}
+	}
+	if (dynamic_cast<g3dvtk::LineString*>(bindingGeometry_) != nullptr
+		|| dynamic_cast<g3dvtk::MultiLineString*>(bindingGeometry_) != nullptr) {
+		geo3dml::LineSymbolizer* lineSym = g3dFactory.NewLineSymbolizer();
+		ToLineSymbolizer(actor->GetProperty(), lineSym);
+		return lineSym;
+	}
+	if (dynamic_cast<g3dvtk::Point*>(bindingGeometry_) != nullptr
+		|| dynamic_cast<g3dvtk::MultiPoint*>(bindingGeometry_) != nullptr) {
+		geo3dml::PointSymbolizer* pointSym = g3dFactory.NewPointSymbolizer();
+		ToPointSymbolizer(actor->GetProperty(), pointSym);
+		return pointSym;
 	}
 	return nullptr;
 }
@@ -321,12 +344,16 @@ void Actor::SetUserTransform(vtkTransform* t) {
 	if (vtkProp_ == nullptr) {
 		return;
 	}
-	if (vtkProp_->IsA("vtkActor")) {
-		((vtkActor*)vtkProp_.Get())->SetUserTransform(t);
-	} else if (vtkProp_->IsA("vtkActor2D")) {
-		vtkMapper2D* mapper2D = ((vtkActor2D*)vtkProp_.Get())->GetMapper();
-		if (mapper2D->IsA("vtkLabeledDataMapper")) {
-			((vtkLabeledDataMapper*)mapper2D)->SetTransform(t);
+	vtkActor* actor = vtkActor::SafeDownCast(vtkProp_);
+	if (actor != nullptr) {
+		actor->SetUserTransform(t);
+		return;
+	}
+	vtkActor2D* actor2D = vtkActor2D::SafeDownCast(vtkProp_);
+	if (actor2D != nullptr) {
+		vtkLabeledDataMapper* labelMapper = vtkLabeledDataMapper::SafeDownCast(actor2D->GetMapper());
+		if (labelMapper != nullptr) {
+			labelMapper->SetTransform(t);
 		}
 	}
 }
@@ -358,13 +385,22 @@ void Actor::ConfigBySurfaceSymbolizer(const geo3dml::SurfaceSymbolizer* sym, vtk
 }
 
 void Actor::ConfigByMaterial(const geo3dml::PBRMaterial& m, vtkProperty* p) const {
+	geo3dml::Color baseColor = m.GetBaseColor();
+	p->SetColor(baseColor.R(), baseColor.G(), baseColor.B());
+	p->SetOpacity(baseColor.A());
+	p->SetMetallic(m.GetMetallic());
+	p->SetRoughness(m.GetRoughness());
 	const geo3dml::Texture& baseTex = m.GetBaseTexture();
-	if (baseTex.IsValid()) {
+	if (baseTex.IsValid() && !baseTex.IsImageEmpty()) {
 		vtkNew<vtkImageReader2Factory> readerFactory;
 		vtkSmartPointer<vtkImageReader2> texImage;
 		texImage.TakeReference(readerFactory->CreateImageReader2(baseTex.GetImageURI().c_str()));
 		if (texImage.Get() != nullptr) {
 			texImage->SetFileName(baseTex.GetImageURI().c_str());
+			texImage->Update();
+			if (texImage->GetErrorCode() != 0) {
+				return;
+			}
 			vtkSmartPointer<vtkTexture> tex = vtkSmartPointer<vtkTexture>::New();
 			tex->SetInputConnection(texImage->GetOutputPort());
 			tex->InterpolateOn();
@@ -387,12 +423,6 @@ void Actor::ConfigByMaterial(const geo3dml::PBRMaterial& m, vtkProperty* p) cons
 			}
 			p->SetTexture("texture0", tex);
 		}
-	} else {
-		geo3dml::Color baseColor = m.GetBaseColor();
-		p->SetColor(baseColor.R(), baseColor.G(), baseColor.B());
-		p->SetOpacity(baseColor.A());
-		p->SetMetallic(m.GetMetallic());
-		p->SetRoughness(m.GetRoughness());
 	}
 }
 

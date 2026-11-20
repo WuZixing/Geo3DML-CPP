@@ -27,6 +27,6 @@ namespace geo3dml {
 	private:
 		Color color_;
 		std::vector<Light> lights_;
-		std::recursive_mutex mtx_;
+		mutable std::recursive_mutex mtx_;
 	};
 }
