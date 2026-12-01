@@ -1,6 +1,6 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.12.5
+版本：v0.12.6
 日期：2026-12-01
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
@@ -325,7 +325,7 @@ CREATE TABLE g3d_model (
   ordinal INTEGER NOT NULL DEFAULT 0,
   name TEXT,
   model_type TEXT NOT NULL DEFAULT 'Other'
-    CHECK (model_type IN ('Other','Drill','Section','Model3D','Isogram')),
+    CHECK (model_type IN ('Other','Drill','Section','3DModel','Isogram')),
   version TEXT,
   tool_name TEXT,
   tool_version TEXT,

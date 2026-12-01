@@ -35,6 +35,9 @@ add_library(libG3DSqlite STATIC
   GeometryElementCount.h
   PropertyValueCodec.h
   PropertyStore.h
+  HierarchyStore.h
+  StyleStore.h
+  SpatialIndexBuilder.h
 )
 add_library(Geo3DML::g3dsqlite ALIAS libG3DSqlite)
 

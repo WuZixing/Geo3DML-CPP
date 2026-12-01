@@ -1,6 +1,6 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.2
+版本：v1.0.3
 日期：2026-12-01
 扩展版本：1.0（记录于g3d_info.extension_version）
 
@@ -232,7 +232,7 @@ CREATE TABLE g3d_model (
   ordinal INTEGER NOT NULL DEFAULT 0,
   name TEXT,
   model_type TEXT NOT NULL DEFAULT 'Other'
-    CHECK (model_type IN ('Other','Drill','Section','Model3D','Isogram')),
+    CHECK (model_type IN ('Other','Drill','Section','3DModel','Isogram')),
   version TEXT,
   tool_name TEXT,
   tool_version TEXT,

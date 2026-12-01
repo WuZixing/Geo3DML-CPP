@@ -58,8 +58,8 @@ bool XMLLayerWriter::Write(geo3dml::Layer* layer, std::ostream& output, SchemaVe
 	return true;
 }
 
-void XMLLayerWriter::WriteStyle(geo3dml::Style* style, std::ostream& output, SchemaVersion v) {
-	output << "<Style>" << std::endl
+void XMLLayerWriter::WriteStyle(geo3dml::Style* style, std::ostream& output, SchemaVersion v, const std::string& styleElementAttributes) {
+	output << "<Style" << styleElementAttributes << ">" << std::endl
 		<< "<Geo3DStyle gml:id=\"" << EscapeXMLAttribute(style->GetID()) << "\">" << std::endl
 		<< "<gml:name>" << EscapeXMLText(style->GetName()) << "</gml:name>" << std::endl;
 	geo3dml::FeatureTypeStyle* featureStyle = dynamic_cast<geo3dml::FeatureTypeStyle*>(style);

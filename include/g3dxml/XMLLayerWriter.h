@@ -18,9 +18,10 @@ namespace g3dxml {
 		virtual ~XMLLayerWriter();
 
 		bool Write(geo3dml::Layer* layer, std::ostream& output, SchemaVersion v);
+		/// @brief 写出Style元素（含Geo3DStyle子元素）。styleElementAttributes附加到Style起始标签（如命名空间声明）。
+		void WriteStyle(geo3dml::Style* style, std::ostream& output, SchemaVersion v, const std::string& styleElementAttributes = "");
 
 	private:
-		void WriteStyle(geo3dml::Style* style, std::ostream& output, SchemaVersion v);
 		void WriteFeatureTypeStyle(geo3dml::FeatureTypeStyle* featureStyle, std::ostream& output, SchemaVersion v);
 		void WriteStyleRule(geo3dml::StyleRule* rule, std::ostream& output, SchemaVersion v);
 		void WriteSymbolizer(geo3dml::Symbolizer* sym, std::ostream& output, SchemaVersion v);
