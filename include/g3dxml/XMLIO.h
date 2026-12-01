@@ -14,6 +14,8 @@ namespace g3dxml {
 	};
 	std::string SchemaVersionToString(SchemaVersion v);
 	SchemaVersion StringToSchemaVersion(const std::string& s);
+	/// @brief Geo3DML标准的XML命名空间URI。
+	std::string Geo3DMLNamespaceURI(SchemaVersion v);
 
 	class XMLIO {
 	public:

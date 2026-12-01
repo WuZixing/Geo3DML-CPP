@@ -20,6 +20,11 @@ add_library(libG3DSqlite STATIC
   ${G3DSQLITE_PUBLIC_HEADERS}
   SQLiteConnection.h
   Container.h
+  CoreGeometryCodec.h
+  CRSRegistry.h
+  BuiltinCRSData.h
+  MetadataStore.h
+  FeatureTableManager.h
 )
 add_library(Geo3DML::g3dsqlite ALIAS libG3DSqlite)
 
@@ -31,7 +36,7 @@ target_compile_definitions(libG3DSqlite PRIVATE
   G3DSQLITE_WRITER_VERSION="${PROJECT_VERSION}"
 )
 target_link_libraries(libG3DSqlite
-  PUBLIC libGeo3DML
+  PUBLIC libGeo3DML libG3DXML
   PRIVATE unofficial::sqlite3::sqlite3
 )
 

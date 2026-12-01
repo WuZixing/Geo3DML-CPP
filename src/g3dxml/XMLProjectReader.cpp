@@ -2,6 +2,7 @@
 #include <libxml/xmlreader.h>
 #include <g3dxml/XMLModelReader.h>
 #include <g3dxml/XMLMapReader.h>
+#include <g3dxml/XMLMetadataIO.h>
 #include <geo3dml/Utils.h>
 
 using namespace g3dxml;
@@ -9,8 +10,6 @@ using namespace g3dxml;
 const std::string XMLProjectReader::Element = "Geo3DProject";
 const std::string XMLProjectReader::Element_Name = "Name";
 const std::string XMLProjectReader::Element_Metadata = "Metadata";
-const std::string XMLProjectReader::Element_Description = "Description";
-const std::string XMLProjectReader::Element_ProjectInfo = "ProjectInfo";
 const std::string XMLProjectReader::Element_Model = "Model";
 const std::string XMLProjectReader::Element_Include = "include";
 const std::string XMLProjectReader::Element_Style = "GeoSceneStyle";
@@ -81,86 +80,11 @@ geo3dml::Project* XMLProjectReader::ReadProject(xmlTextReaderPtr reader) {
 
 bool XMLProjectReader::ReadMetadata(xmlTextReaderPtr reader, geo3dml::Project* project) {
 	geo3dml::ProjectMetadata metadata;
-	int status = xmlTextReaderRead(reader);
-	while (status == 1) {
-		const char* localName = (const char*)xmlTextReaderConstLocalName(reader);
-		int nodeType = xmlTextReaderNodeType(reader);
-		if (nodeType == XML_READER_TYPE_END_ELEMENT && geo3dml::IsiEqual(localName, Element_Metadata)) {
-			break;
-		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
-			if (geo3dml::IsiEqual(localName, Element_Description)) {
-				std::string v;
-				if (!XMLReaderHelper::TextNode(reader, Element_Description, v)) {
-					SetStatus(false, v);
-					break;
-				}
-				metadata.SetDescription(v);
-			} else if (geo3dml::IsiEqual(localName, Element_ProjectInfo)) {
-				if (!ReadProjectInfo(reader, metadata)) {
-					break;
-				}
-			}
-		}
-		status = xmlTextReaderRead(reader);
-	}
+	XMLMetadataIO metadataIO;
+	bool ok = metadataIO.ReadProjectMetadata(reader, metadata);
 	project->SetMetadata(metadata);
-	if (status != 1) {
-		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "missing end element of " + Element_Metadata);
-		SetStatus(false, err);
-	}
-	return IsOK();
-}
-
-bool XMLProjectReader::ReadProjectInfo(xmlTextReaderPtr reader, geo3dml::ProjectMetadata& meta) {
-	int status = xmlTextReaderRead(reader);
-	while (status == 1) {
-		const char* localName = (const char*)xmlTextReaderConstLocalName(reader);
-		int nodeType = xmlTextReaderNodeType(reader);
-		if (nodeType == XML_READER_TYPE_END_ELEMENT && geo3dml::IsiEqual(localName, Element_ProjectInfo)) {
-			break;
-		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
-			if (geo3dml::IsiEqual(localName, "Name")) {
-				std::string v;
-				if (!XMLReaderHelper::TextNode(reader, "Name", v)) {
-					SetStatus(false, v);
-					break;
-				}
-				meta.SetProjectName(v);
-			} else if (geo3dml::IsiEqual(localName, "Code")) {
-				std::string v;
-				if (!XMLReaderHelper::TextNode(reader, "Code", v)) {
-					SetStatus(false, v);
-					break;
-				}
-				meta.SetProjectCode(v);
-			} else if (geo3dml::IsiEqual(localName, "StartDate")) {
-				std::string v;
-				if (!XMLReaderHelper::TextNode(reader, "StartDate", v)) {
-					SetStatus(false, v);
-					break;
-				}
-				meta.SetStartDate(v);
-			} else if (geo3dml::IsiEqual(localName, "CompletedDate")) {
-				std::string v;
-				if (!XMLReaderHelper::TextNode(reader, "CompletedDate", v)) {
-					SetStatus(false, v);
-					break;
-				}
-				meta.SetCompleteDate(v);
-			} else if (geo3dml::IsiEqual(localName, "Contractor")) {
-				std::string v;
-				if (!XMLReaderHelper::TextNode(reader, "Contractor", v)) {
-					SetStatus(false, v);
-					break;
-				}
-				meta.SetContractor(v);
-			}
-		}
-		status = xmlTextReaderRead(reader);
-	}
-	if (status != 1) {
-		std::string err = XMLReaderHelper::FormatErrorMessageWithPosition(reader, "missing end element of " + Element_ProjectInfo);
-		SetStatus(false, err);
+	if (!ok) {
+		SetStatus(false, metadataIO.Error());
 	}
 	return IsOK();
 }

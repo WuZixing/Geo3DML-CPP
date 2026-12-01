@@ -27,6 +27,17 @@ SchemaVersion g3dxml::StringToSchemaVersion(const std::string& s) {
 	}
 }
 
+std::string g3dxml::Geo3DMLNamespaceURI(SchemaVersion v) {
+	switch (v) {
+	case Schema_1_0:
+		return "http://www.cgs.gov.cn/geo3dml";
+	case Schema_2_x:
+		return "http://www.iheg.cgs.gov.cn/Standard/geo3dml/2.x";
+	default:
+		return "http://www.iheg.cgs.gov.cn/Standard/geo3dml";
+	}
+}
+
 XMLIO::XMLIO() {
 	isOK_ = true;
 }

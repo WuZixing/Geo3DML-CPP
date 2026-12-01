@@ -1,6 +1,6 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.0
+版本：v1.0.1
 日期：2026-12-01
 扩展版本：1.0（记录于g3d_info.extension_version）
 
@@ -669,6 +669,8 @@ Geo3DML的CRS信息位于ModelMetadata：CoordRefSysID（字符串标识）、Co
 | 2 | 已知投影/地理CRS但非EPSG编号 | 按名称匹配内置WKT库；匹配成功按情形1处理 |
 | 3 | 局部工程坐标系（无公共定义） | 分配自定义srs_id（从1000000起递增），organization='Geo3DML'；definition写WKT1 LOCAL_CS，definition_12_063写WKT2 ENGCRS（工程坐标系，基准面名称取CRS标识） |
 | 4 | 无法识别且无WKT来源 | 写入失败并报错（不静默使用undefined）；写入端选项允许调用者显式提供WKT |
+
+CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，组合为EPSG代码按情形1处理（Geo3DML样例数据即此形式）。EPSG引用支持"EPSG:<代码>"、"urn:ogc:def:crs:EPSG:<版本>:<代码>"、"http(s)://www.opengis.net/def/crs/EPSG/<版本>/<代码>"三种写法，不区分大小写。非空且无法按情形1/2识别的标识按情形3处理；标识为空且无显式WKT时按情形4报错。
 
 垂直参照系：VerticalRefSysCategory/Value原样存入g3d_crs_source；若能识别为已知垂直CRS（如EPSG高程基准），在definition_12_063中构造COMPD_CRCS复合坐标系（水平分量+VERTCRS垂直分量）；否则仅保留原始字符串，不臆造WKT。
 

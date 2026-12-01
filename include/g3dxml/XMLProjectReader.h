@@ -22,7 +22,6 @@ namespace g3dxml {
 
 	private:
 		bool ReadMetadata(xmlTextReaderPtr reader, geo3dml::Project* project);
-		bool ReadProjectInfo(xmlTextReaderPtr reader, geo3dml::ProjectMetadata& meta);
 		geo3dml::Model* ReadModel(xmlTextReaderPtr reader);
 		geo3dml::Map* ReadMap(xmlTextReaderPtr reader);
 		bool ReadStyle(xmlTextReaderPtr reader, geo3dml::Project* project);
@@ -31,8 +30,6 @@ namespace g3dxml {
 	private:
 		static const std::string Element_Name;
 		static const std::string Element_Metadata;
-		static const std::string Element_Description;
-		static const std::string Element_ProjectInfo;
 		static const std::string Element_Model;
 		static const std::string Element_Include;
 		static const std::string Element_Style;

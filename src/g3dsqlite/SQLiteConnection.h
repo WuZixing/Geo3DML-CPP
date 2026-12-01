@@ -76,6 +76,9 @@ namespace g3dsqlite {
 		bool Commit();
 		bool Rollback();
 
+		/// @brief 最近一次INSERT产生的整型主键值（sqlite3_last_insert_rowid）。
+		std::int64_t LastInsertRowId();
+
 		std::string Error() const;
 		/// @brief 底层sqlite3连接句柄。供注册SQL函数等场景使用，调用者不得关闭该句柄。
 		sqlite3* Handle();

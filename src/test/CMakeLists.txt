@@ -60,6 +60,10 @@ gtest_discover_tests(Geo3DMLUnitTest PROPERTIES TIMEOUT 60)
 if(USE_G3DSQLITE_LIBRARIES)
   add_executable(G3DSqliteUnitTest
     unit/g3dsqlite/test_container.cpp
+    unit/g3dsqlite/test_core_geometry.cpp
+    unit/g3dsqlite/test_crs.cpp
+    unit/g3dsqlite/test_metadata.cpp
+    unit/g3dsqlite/test_feature_table.cpp
   )
   target_include_directories(G3DSqliteUnitTest PRIVATE
     ${PROJECT_SOURCE_DIR}/src/g3dsqlite

@@ -174,6 +174,10 @@ namespace g3dsqlite {
 		return Execute("ROLLBACK;");
 	}
 
+	std::int64_t SQLiteConnection::LastInsertRowId() {
+		return sqlite3_last_insert_rowid(db_);
+	}
+
 	std::string SQLiteConnection::Error() const {
 		return errorMessage_;
 	}

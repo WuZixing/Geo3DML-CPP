@@ -1,6 +1,6 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.12.3
+版本：v0.12.4
 日期：2026-12-01
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
@@ -190,6 +190,8 @@ Geo3DML的CRS信息位于ModelMetadata：CoordRefSysID（字符串标识）、Co
 | 2 | 已知投影/地理CRS但非EPSG编号 | 按名称匹配内置WKT库；匹配成功按情形1处理 |
 | 3 | 局部工程坐标系（无公共定义） | 分配自定义srs_id（从1000000起递增），organization='Geo3DML'；definition写WKT1 LOCAL_CS，definition_12_063写WKT2 ENGCRS（工程坐标系，基准面名称取CRS标识） |
 | 4 | 无法识别且无WKT来源 | 写入失败并报错（不静默使用undefined）；Writer选项允许调用者显式提供WKT |
+
+CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，组合为EPSG代码按情形1处理（Geo3DML样例数据即此形式，如Identifier="EPSG"、Parameter="4526"）。EPSG引用支持"EPSG:<代码>"、"urn:ogc:def:crs:EPSG:<版本>:<代码>"、"http(s)://www.opengis.net/def/crs/EPSG/<版本>/<代码>"三种写法，不区分大小写。非空且无法按情形1/2识别的标识按情形3处理；标识为空且无显式WKT时按情形4报错。
 
 垂直参照系：VerticalRefSysCategory/Value原样存入g3d_crs_source；若能识别为已知垂直CRS（如EPSG高程基准），在definition_12_063中构造COMPD_CRCS复合坐标系（水平分量+VERTCRS垂直分量）；否则仅保留原始字符串，不臆造WKT。
 
@@ -933,6 +935,15 @@ namespace g3dsqlite {
 阶段划分与可行性评估一致：阶段1规范设计（约1周），阶段2合规基座（约2周），阶段3三维扩展（约2-3周），阶段4验证工具（约1-2周）。
 
 阶段1产出：doc/geo3dml-3d-extension.md（geo3dml_3d扩展规范，随仓库发布，已在doc/.gitignore加白名单），内容覆盖模块1要求的表结构、容器约定（MultiTIN集合/压缩/分块、gpkg-texture URI scheme、版本策略），几何编码引用Geo3DML标准§8.4.2。模块2产出：src/g3dsqlite容器管理实现（SQLiteConnection连接/语句/事务封装、Container创建/打开/校验、扩展注册、g3d_info）与单元测试G3DSqliteUnitTest；sqlite3依赖经vcpkg引入（启用rtree特性）。
+
+阶段2产出（模块3-6，均位于src/g3dsqlite，单元测试并入G3DSqliteUnitTest）：
+
+| # | 模块 | 实现 | 说明 |
+|---|---|---|---|
+| 1 | CRS注册 | CRSRegistry、BuiltinCRSData（generate_builtin_crs.py自PROJ数据库生成） | 内置WKT1/WKT2对照库覆盖EPSG:4326/4979、CGCS2000系列（含6度/3度高斯-克吕格）、北京54/西安80高斯-克吕格、WGS84 UTM全带及常用垂直CRS；支持EPSG引用解析、权威名+Parameter组合、名称/中文别名匹配、局部工程CRS（LOCAL_CS/ENGCRS）、复合CRS（COMPD_CS/COMPOUNDCRS）、显式WKT注入与原始字符串冲突校验 |
+| 2 | 元数据序列化 | MetadataStore；g3dxml新增XMLMetadataIO（自XMLWriter/XMLModelReader/XMLProjectReader提炼） | 元数据XML片段生成/解析与g3dxml元素结构一致；gpkg_metadata/gpkg_metadata_reference登记；g3d_project/g3d_model反范式列值提取（列写入随模块9） |
+| 3 | 要素表管理 | FeatureTableManager | DDL生成（f_前缀、引号标识符、重名校验）、gpkg_data_columns/g3d_field_meta字段语义登记、contents/geometry_columns登记、要素行写入（NoData原值、跨表ID唯一性校验）、字段定义读回 |
+| 4 | 核心几何编解码 | CoreGeometryCodec | GP头+WKB XYZ编解码（Point/LineString/MultiPoint/MultiLineString/Annotation），Requirement 152空几何编码，GP头包络读取（供ST_*函数），大端WKB载荷兼容读取 |
 
 ## 15. 校验、测试与往返保真
 

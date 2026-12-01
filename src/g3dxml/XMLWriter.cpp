@@ -1,6 +1,7 @@
 #include <g3dxml/XMLWriter.h>
 #include <g3dxml/XMLFeatureClassWriter.h>
 #include <g3dxml/XMLLayerWriter.h>
+#include <g3dxml/XMLMetadataIO.h>
 #include "Win32PathHelper.h"
 #include "XMLFeatureRelationWriter.h"
 #include <limits>
@@ -112,35 +113,11 @@ bool XMLWriter::Write(geo3dml::Model* model, std::ostream& output, SchemaVersion
 	output << "<Name>" << EscapeXMLText(model->GetName()) << "</Name>" << std::endl;
 	output << "<Type>" << geo3dml::Model::ModelTypeToName(model->GetType()) << "</Type>" << std::endl;
 	const geo3dml::ModelMetadata& meta = model->GetMetadata();
-	output << "<Metadata>" << std::endl;
-	WriteContactOfMetadata(&meta, output);
-	bool isDateTime = false;
-	const std::string& dateStamp = meta.GetDateStamp(isDateTime);
-	output << "<gmd:dateStamp>" << std::endl;
-	if (isDateTime) {
-		output << "<gco:DateTime>" << EscapeXMLText(dateStamp) << "</gco:DateTime>" << std::endl;
-	} else {
-		output << "<gco:Date>" << EscapeXMLText(dateStamp) << "</gco:Date>" << std::endl;
+	XMLMetadataIO metadataIO;
+	if (!metadataIO.WriteModelMetadata(meta, output, v)) {
+		SetStatus(false, metadataIO.Error());
+		return false;
 	}
-	output << "</gmd:dateStamp>" << std::endl;
-	output << "<Description>" << EscapeXMLText(meta.GetDescription()) << "</Description>" << std::endl
-		<< "<Version>" << EscapeXMLText(meta.GetVersion()) << "</Version>" << std::endl
-		<< "<SpatialReferenceSystem>" << std::endl
-		<< "<CoordinateReferenceSystem>" << std::endl
-		<< "<Identifier>" << EscapeXMLText(meta.GetCoordRefSysID()) << "</Identifier>" << std::endl
-		<< "<Parameter>" << EscapeXMLText(meta.GetCoordRefSysParam()) << "</Parameter>" << std::endl
-		<< "</CoordinateReferenceSystem>" << std::endl
-		<< "<VerticalReferenceSystem>" << std::endl
-		<< "<Category>" << EscapeXMLText(meta.GetVerticalRefSysCategory()) << "</Category>" << std::endl
-		<< "<ReferenceSystem>" << EscapeXMLText(meta.GetVerticalRefSysValue()) << "</ReferenceSystem>" << std::endl
-		<< "</VerticalReferenceSystem>" << std::endl
-		<< "</SpatialReferenceSystem>" << std::endl
-		<< "<ToolName>" << EscapeXMLText(meta.GetToolName()) << "</ToolName>" << std::endl
-		<< "<ToolVersion>" << EscapeXMLText(meta.GetToolVersion()) << "</ToolVersion>" << std::endl;
-	if (v != SchemaVersion::Schema_1_0) {
-		output << "<TopicCategory>" << EscapeXMLText(meta.GetTopicCategory()) << "</TopicCategory>" << std::endl;
-	}
-	output << "</Metadata>" << std::endl;
 	int featureClassNumber = model->GetFeatureClassCount();
 	if (featureClassNumber > 0) {
 		output << "<FeatureClasses>" << std::endl;
@@ -181,19 +158,11 @@ bool XMLWriter::Write(geo3dml::Project* project, std::ostream& output, SchemaVer
 		output << "<Description>" << EscapeXMLText(meta.GetDescription()) << "</Description>" << std::endl;
 	} else {
 		if (!meta.IsEmpty()) {
-			output << "<Metadata>" << std::endl
-				<< "<Description>" << EscapeXMLText(meta.GetDescription()) << "</Description>" << std::endl;
-			if (!meta.IsProjectInfoEmpty()) {
-				output << "<ProjectInfo>" << std::endl
-					<< "<Name>" << EscapeXMLText(meta.GetProjectName()) << "</Name>" << std::endl
-					<< "<Code>" << EscapeXMLText(meta.GetProjectCode()) << "</Code>" << std::endl
-					<< "<StartDate>" << EscapeXMLText(meta.GetStartDate()) << "</StartDate>" << std::endl
-					<< "<CompletedDate>" << EscapeXMLText(meta.GetCompleteDate()) << "</CompletedDate>" << std::endl
-					<< "<Contractor>" << EscapeXMLText(meta.GetContractor()) << "</Contractor>" << std::endl
-					<< "</ProjectInfo>" << std::endl;
+			XMLMetadataIO metadataIO;
+			if (!metadataIO.WriteProjectMetadata(meta, output, v)) {
+				SetStatus(false, metadataIO.Error());
+				return false;
 			}
-			WriteContactOfMetadata(&meta, output);
-			output << "</Metadata>" << std::endl;
 		}
 	}
 	std::set<std::string> usedFileNames;
@@ -269,56 +238,12 @@ bool XMLWriter::Write(geo3dml::Map* map, std::ostream& output, SchemaVersion v) 
 	return IsOK();
 }
 
-void XMLWriter::WriteContactOfMetadata(const geo3dml::AbstractMetadata* metadata, std::ostream& output) {
-	if (metadata->IsContactEmpty()) {
-		return;
-	}
-	output << "<gmd:contact>" << std::endl
-		<< "<gmd:CI_ResponsibleParty>" << std::endl
-		<< "<gmd:individualName>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetResponsibleIndividualName()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:individualName>" << std::endl
-		<< "<gmd:organisationName>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetResponsibleOrganisationName()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:organisationName>" << std::endl
-		<< "<gmd:contactInfo>" << std::endl
-		<< "<gmd:CI_Contact>" << std::endl
-		<< "<gmd:phone>" << std::endl
-		<< "<gmd:CI_Telephone>" << std::endl
-		<< "<gmd:voice>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactPhone()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:voice>" << std::endl
-		<< "</gmd:CI_Telephone>" << std::endl
-		<< "</gmd:phone>" << std::endl
-		<< "<gmd:address>" << std::endl
-		<< "<gmd:CI_Address>" << std::endl
-		<< "<gmd:deliveryPoint>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactAddress()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:deliveryPoint>" << std::endl
-		<< "<gmd:electronicMailAddress>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactEmail()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:electronicMailAddress>" << std::endl
-		<< "</gmd:CI_Address>" << std::endl
-		<< "</gmd:address>" << std::endl
-		<< "</gmd:CI_Contact>" << std::endl
-		<< "</gmd:contactInfo>" << std::endl
-		<< "</gmd:CI_ResponsibleParty>" << std::endl
-		<< "</gmd:contact>" << std::endl;
-}
-
 void XMLWriter::WriteXMLDeclaration(std::ostream& output) {
 	output << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" << std::endl;
 }
 
 std::string XMLWriter::RawNameSpaceBase(SchemaVersion v) const {
-	switch (v) {
-	case Schema_1_0:
-		return "http://www.cgs.gov.cn/geo3dml";
-	case Schema_2_x:
-		return "http://www.iheg.cgs.gov.cn/Standard/geo3dml/2.x";
-	default:
-		return "http://www.iheg.cgs.gov.cn/Standard/geo3dml";
-	}
+	return Geo3DMLNamespaceURI(v);
 }
 
 std::string XMLWriter::NSGeo3DML(SchemaVersion v) const {
