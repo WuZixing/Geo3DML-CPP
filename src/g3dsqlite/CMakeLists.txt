@@ -3,6 +3,7 @@ if(MSVC)
 endif()
 
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(ZLIB REQUIRED)
 
 # output variables (kept for compatibility with existing consumer scripts)
 set(G3DSQLITE_INCLUDE_DIRS ${PROJECT_SOURCE_DIR}/include CACHE PATH "")
@@ -25,6 +26,12 @@ add_library(libG3DSqlite STATIC
   BuiltinCRSData.h
   MetadataStore.h
   FeatureTableManager.h
+  Base64.h
+  BlobCompression.h
+  Geo3DMLWKBCodec.h
+  Json.h
+  ShapeParams.h
+  ShapeStore.h
 )
 add_library(Geo3DML::g3dsqlite ALIAS libG3DSqlite)
 
@@ -37,7 +44,7 @@ target_compile_definitions(libG3DSqlite PRIVATE
 )
 target_link_libraries(libG3DSqlite
   PUBLIC libGeo3DML libG3DXML
-  PRIVATE unofficial::sqlite3::sqlite3
+  PRIVATE unofficial::sqlite3::sqlite3 ZLIB::ZLIB
 )
 
 set_target_properties(libG3DSqlite PROPERTIES EXPORT_NAME g3dsqlite)
