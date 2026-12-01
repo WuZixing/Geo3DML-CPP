@@ -1,9 +1,9 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.12.2
+版本：v0.12.3
 日期：2026-12-01
-状态：设计草案（本目录暂不入git仓库）
-上游文档：doc/geopackage-feasibility.md（可行性评估，路线B）
+状态：设计草案
+上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
 
 ## 1. 概述
 
@@ -932,7 +932,7 @@ namespace g3dsqlite {
 
 阶段划分与可行性评估一致：阶段1规范设计（约1周），阶段2合规基座（约2周），阶段3三维扩展（约2-3周），阶段4验证工具（约1-2周）。
 
-阶段1产出：doc/geo3dml-3d-extension.md（geo3dml_3d扩展规范，随仓库发布，已在doc/.gitignore加白名单），内容覆盖模块1要求的表结构、容器约定（MultiTIN集合/压缩/分块、gpkg-texture URI scheme、版本策略），几何编码引用Geo3DML标准§8.4.2。
+阶段1产出：doc/geo3dml-3d-extension.md（geo3dml_3d扩展规范，随仓库发布，已在doc/.gitignore加白名单），内容覆盖模块1要求的表结构、容器约定（MultiTIN集合/压缩/分块、gpkg-texture URI scheme、版本策略），几何编码引用Geo3DML标准§8.4.2。模块2产出：src/g3dsqlite容器管理实现（SQLiteConnection连接/语句/事务封装、Container创建/打开/校验、扩展注册、g3d_info）与单元测试G3DSqliteUnitTest；sqlite3依赖经vcpkg引入（启用rtree特性）。
 
 ## 15. 校验、测试与往返保真
 

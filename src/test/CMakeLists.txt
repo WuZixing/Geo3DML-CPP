@@ -57,6 +57,30 @@ add_custom_command(TARGET Geo3DMLUnitTest POST_BUILD
 include(GoogleTest)
 gtest_discover_tests(Geo3DMLUnitTest PROPERTIES TIMEOUT 60)
 
+if(USE_G3DSQLITE_LIBRARIES)
+  add_executable(G3DSqliteUnitTest
+    unit/g3dsqlite/test_container.cpp
+  )
+  target_include_directories(G3DSqliteUnitTest PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/g3dsqlite
+    ${CMAKE_CURRENT_SOURCE_DIR}/unit
+  )
+  target_compile_definitions(G3DSqliteUnitTest PRIVATE
+    TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
+  )
+  target_link_libraries(G3DSqliteUnitTest PRIVATE
+    libG3DSqlite
+    GTest::gtest
+    GTest::gtest_main
+  )
+  add_custom_command(TARGET G3DSqliteUnitTest POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      $<TARGET_FILE:GTest::gtest> $<TARGET_FILE:GTest::gtest_main>
+      $<TARGET_FILE_DIR:G3DSqliteUnitTest>
+  )
+  gtest_discover_tests(G3DSqliteUnitTest PROPERTIES TIMEOUT 60)
+endif()
+
 if(USE_G3DVTK_LIBRARIES)
   find_package(VTK REQUIRED COMPONENTS ${G3DVTK_VTK_COMPONENTS})
 

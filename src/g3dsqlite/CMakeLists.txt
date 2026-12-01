@@ -2,6 +2,8 @@ if(MSVC)
   add_compile_options(/utf-8)
 endif()
 
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
+
 # output variables (kept for compatibility with existing consumer scripts)
 set(G3DSQLITE_INCLUDE_DIRS ${PROJECT_SOURCE_DIR}/include CACHE PATH "")
 set(G3DSQLITE_LIBRARIES libG3DSqlite CACHE STRING "")
@@ -16,6 +18,8 @@ file(GLOB G3DSQLITE_PUBLIC_HEADERS CONFIGURE_DEPENDS LIST_DIRECTORIES false
 add_library(libG3DSqlite STATIC
   ${G3DSQLITE_SOURCES}
   ${G3DSQLITE_PUBLIC_HEADERS}
+  SQLiteConnection.h
+  Container.h
 )
 add_library(Geo3DML::g3dsqlite ALIAS libG3DSqlite)
 
@@ -23,7 +27,13 @@ target_include_directories(libG3DSqlite PUBLIC
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
-target_link_libraries(libG3DSqlite PUBLIC libGeo3DML)
+target_compile_definitions(libG3DSqlite PRIVATE
+  G3DSQLITE_WRITER_VERSION="${PROJECT_VERSION}"
+)
+target_link_libraries(libG3DSqlite
+  PUBLIC libGeo3DML
+  PRIVATE unofficial::sqlite3::sqlite3
+)
 
 set_target_properties(libG3DSqlite PROPERTIES EXPORT_NAME g3dsqlite)
 
