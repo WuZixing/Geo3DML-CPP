@@ -1,6 +1,6 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.1
+版本：v1.0.2
 日期：2026-12-01
 扩展版本：1.0（记录于g3d_info.extension_version）
 
@@ -434,7 +434,7 @@ CREATE TABLE g3d_property_values (
   value_count INTEGER NOT NULL,
   encoding TEXT NOT NULL CHECK (encoding IN ('f64','i32','u8','text')),
   compressed INTEGER NOT NULL DEFAULT 0,
-  values BLOB NOT NULL,
+  "values" BLOB NOT NULL,
   UNIQUE(property_id, field_index)
 );
 ```

@@ -32,6 +32,9 @@ add_library(libG3DSqlite STATIC
   Json.h
   ShapeParams.h
   ShapeStore.h
+  GeometryElementCount.h
+  PropertyValueCodec.h
+  PropertyStore.h
 )
 add_library(Geo3DML::g3dsqlite ALIAS libG3DSqlite)
 

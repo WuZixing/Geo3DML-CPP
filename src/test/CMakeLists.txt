@@ -66,6 +66,7 @@ if(USE_G3DSQLITE_LIBRARIES)
     unit/g3dsqlite/test_feature_table.cpp
     unit/g3dsqlite/test_wkb.cpp
     unit/g3dsqlite/test_shape_store.cpp
+    unit/g3dsqlite/test_property.cpp
   )
   target_include_directories(G3DSqliteUnitTest PRIVATE
     ${PROJECT_SOURCE_DIR}/src/g3dsqlite

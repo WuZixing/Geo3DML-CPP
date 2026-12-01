@@ -1,6 +1,6 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.12.4
+版本：v0.12.5
 日期：2026-12-01
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
@@ -622,7 +622,7 @@ CREATE TABLE g3d_property_values (
   value_count INTEGER NOT NULL,
   encoding TEXT NOT NULL CHECK (encoding IN ('f64','i32','u8','text')),
   compressed INTEGER NOT NULL DEFAULT 0,
-  values BLOB NOT NULL,
+  "values" BLOB NOT NULL,
   UNIQUE(property_id, field_index)
 );
 ```
