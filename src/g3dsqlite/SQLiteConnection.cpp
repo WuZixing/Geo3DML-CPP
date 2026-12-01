@@ -125,7 +125,7 @@ namespace g3dsqlite {
 
 	void SQLiteConnection::Close() {
 		if (db_ != nullptr) {
-			sqlite3_close(db_);
+			sqlite3_close_v2(db_);
 			db_ = nullptr;
 		}
 	}

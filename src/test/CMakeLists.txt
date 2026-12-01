@@ -70,6 +70,7 @@ if(USE_G3DSQLITE_LIBRARIES)
     unit/g3dsqlite/test_hierarchy.cpp
     unit/g3dsqlite/test_style.cpp
     unit/g3dsqlite/test_spatial_index.cpp
+    unit/g3dsqlite/test_writer_reader.cpp
   )
   target_include_directories(G3DSqliteUnitTest PRIVATE
     ${PROJECT_SOURCE_DIR}/src/g3dsqlite

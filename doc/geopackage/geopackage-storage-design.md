@@ -1,6 +1,6 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.12.6
+版本：v0.13.0
 日期：2026-12-01
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
@@ -172,12 +172,13 @@ gpkg_metadata ← gpkg_metadata_reference（geopackage级→工程；row级→g3
 ```sql
 CREATE TABLE g3d_crs_source (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  srs_id INTEGER NOT NULL UNIQUE REFERENCES gpkg_spatial_ref_sys(srs_id),
+  srs_id INTEGER NOT NULL REFERENCES gpkg_spatial_ref_sys(srs_id),
   geo3dml_crs_id TEXT,
   geo3dml_crs_param TEXT,
   vertical_category TEXT,
   vertical_value TEXT
 );
+CREATE INDEX idx_g3d_crs_source_srs_id ON g3d_crs_source (srs_id);
 ```
 
 ### 4.2 Geo3DML CRS到srs_id的映射规则
@@ -191,7 +192,7 @@ Geo3DML的CRS信息位于ModelMetadata：CoordRefSysID（字符串标识）、Co
 | 3 | 局部工程坐标系（无公共定义） | 分配自定义srs_id（从1000000起递增），organization='Geo3DML'；definition写WKT1 LOCAL_CS，definition_12_063写WKT2 ENGCRS（工程坐标系，基准面名称取CRS标识） |
 | 4 | 无法识别且无WKT来源 | 写入失败并报错（不静默使用undefined）；Writer选项允许调用者显式提供WKT |
 
-CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，组合为EPSG代码按情形1处理（Geo3DML样例数据即此形式，如Identifier="EPSG"、Parameter="4526"）。EPSG引用支持"EPSG:<代码>"、"urn:ogc:def:crs:EPSG:<版本>:<代码>"、"http(s)://www.opengis.net/def/crs/EPSG/<版本>/<代码>"三种写法，不区分大小写。非空且无法按情形1/2识别的标识按情形3处理；标识为空且无显式WKT时按情形4报错。
+CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，组合为EPSG代码按情形1处理（Geo3DML样例数据即此形式，如Identifier="EPSG"、Parameter="4526"）。EPSG引用支持"EPSG:<代码>"、"urn:ogc:def:crs:EPSG:<版本>:<代码>"、"http(s)://www.opengis.net/def/crs/EPSG/<版本>/<代码>"三种写法，不区分大小写。非空且无法按情形1/2识别的标识按情形3处理；标识非空但无法识别且无显式WKT时按情形4报错。CoordRefSysID与CoordRefSysParam均为空（源数据缺少CRS元数据）时取srs_id=-1（undefined Cartesian），不臆造WKT。
 
 垂直参照系：VerticalRefSysCategory/Value原样存入g3d_crs_source；若能识别为已知垂直CRS（如EPSG高程基准），在definition_12_063中构造COMPD_CRCS复合坐标系（水平分量+VERTCRS垂直分量）；否则仅保留原始字符串，不臆造WKT。
 
@@ -203,7 +204,7 @@ CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，
 
 1. CRS以模型为粒度：一个Model内全部要素类共用其CRS；要素表gpkg_geometry_columns.srs_id、gpkg_contents.srs_id、g3d_shape.srs_id均取该值。
 2. 必备行：srs_id=-1（undefined Cartesian，organization NONE）、0（undefined geographic）、4326（WGS84）按标准预置。
-3. 同一文件内多个模型使用同一CRS时共享同一srs_id行；g3d_crs_source按srs_id去重，原始字符串以首次写入为准，冲突时报错。
+3. 同一文件内多个模型使用同一水平CRS时共享同一srs_id行；g3d_crs_source按完整原始字符串（水平+垂直）去重，水平CRS相同而垂直元数据不同时按模型保留多行；水平CRS原始字符串冲突时报错，以首次写入为准。
 4. 不采纳CRS WKT 1.1扩展（OGC 21-057，扩展名gpkg_crs_wkt_1_1）及其epoch列：地质模型使用静态或局部坐标系，无动态CRS坐标历元需求。仅注册gpkg_crs_wkt（1.4 Annex F.10）。将来如需支持动态CRS，可升级为该扩展并增加epoch DOUBLE列。
 5. 除srs_id为0或-1的行外，definition与definition_12_063至少一列须为有效定义（1.4 Annex F.10要求）；本方案两列均写入有效值。
 
@@ -881,8 +882,9 @@ namespace g3dsqlite {
         int chunkThresholdMB = 32;          ///< 几何BLOB分块阈值
         bool buildSpatialIndex = true;      ///< 建立RTree索引
         bool embedTextures = true;          ///< 内嵌纹理图片
-        bool previewGeometry = false;       ///< 为扩展几何写降级预览几何
+        bool previewGeometry = false;       ///< 为TIN/MultiTIN写降级预览几何（MULTIPOLYGON Z）
         std::string sourceDirectory;        ///< 纹理相对路径解析基准
+        g3dxml::SchemaVersion schemaVersion = g3dxml::Schema_2_x; ///< 源数据标准版本（元数据与样式序列化用）
     };
 
     /// GeoPackage写入器。
@@ -944,6 +946,19 @@ namespace g3dsqlite {
 | 2 | 元数据序列化 | MetadataStore；g3dxml新增XMLMetadataIO（自XMLWriter/XMLModelReader/XMLProjectReader提炼） | 元数据XML片段生成/解析与g3dxml元素结构一致；gpkg_metadata/gpkg_metadata_reference登记；g3d_project/g3d_model反范式列值提取（列写入随模块9） |
 | 3 | 要素表管理 | FeatureTableManager | DDL生成（f_前缀、引号标识符、重名校验）、gpkg_data_columns/g3d_field_meta字段语义登记、contents/geometry_columns登记、要素行写入（NoData原值、跨表ID唯一性校验）、字段定义读回 |
 | 4 | 核心几何编解码 | CoreGeometryCodec | GP头+WKB XYZ编解码（Point/LineString/MultiPoint/MultiLineString/Annotation），Requirement 152空几何编码，GP头包络读取（供ST_*函数），大端WKB载荷兼容读取 |
+
+阶段3产出（模块7-12）：
+
+| # | 模块 | 实现 | 说明 |
+|---|---|---|---|
+| 1 | Geo3DML WKB编解码 | Geo3DMLWKBCodec、Base64、BlobCompression、ShapeStore、Json/ShapeParams | 标准WKB（9101-9125）合成/解码、MultiTIN集合约定、字节拷贝路径、zlib压缩与分块、g3d_shape/g3d_shape_chunk注册读写、Annotation/RectifiedGrid params |
+| 2 | 属性场编解码 | PropertyStore、PropertyValueCodec、GeometryElementCount | 列式值数组（f64/i32/u8/text）、value_count与几何元素数校验（TIN边去重、体元/角点网格/规则网格公式） |
+| 3 | 层级与关系 | HierarchyStore | 工程/模型/地图/图层/要素类登记与读回、反范式列写入、要素关系跨表存在性校验（关系在所有要素写入后统一写入，支持跨模型引用） |
+| 4 | 样式与纹理 | g3dxml::XMLStyleIO、StyleStore | 样式XML片段复用g3dxml读写、纹理内嵌与gpkg-texture URI改写、RTE media登记、场景样式与光源、纹理导出还原 |
+| 5 | 空间索引 | SpatialIndexBuilder | ST_MinX/ST_MaxX/ST_MinY/ST_MaxY/ST_IsEmpty函数（包络外扩）、要素RTree 1.4触发器组、g3d_shape三维RTree、contents的last_change维护触发器 |
+| 6 | Reader/Writer集成 | include/g3dsqlite/Writer.h、Reader.h、LazyShapeProperty | 单事务写入（失败回滚删文件）、属性场懒加载、BindFeatureClassesToLayers重建绑定、data/example-1 XML→GeoPackage→对象语义往返测试接入CTest |
+
+阶段3同步修复的g3dxml缺陷：XMLFeatureReader对自闭合空值元素（如`<swe:Text />`）读取越界导致后续要素被静默丢弃，已修复并由example-1往返测试覆盖。
 
 ## 15. 校验、测试与往返保真
 

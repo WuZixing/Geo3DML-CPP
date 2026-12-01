@@ -102,6 +102,10 @@ bool XMLFeatureReader::ReadField(xmlTextReaderPtr reader, geo3dml::Feature* feat
 		} else if (nodeType == XML_READER_TYPE_ELEMENT) {
 			geo3dml::FieldValue fieldValue(fieldName);
 			geo3dml::Field::ValueType vType = XMLFieldReader::NameToValueType(localName);
+			if (xmlTextReaderIsEmptyElement(reader)) {
+				status = xmlTextReaderRead(reader);
+				continue;
+			}
 			if (ReadFieldValue(reader, localName, vType, &fieldValue)) {
 				feature->SetField(fieldValue);
 			}

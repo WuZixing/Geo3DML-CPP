@@ -1,6 +1,6 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.3
+版本：v1.0.4
 日期：2026-12-01
 扩展版本：1.0（记录于g3d_info.extension_version）
 
@@ -188,12 +188,13 @@ extension_version当前为"1.0"；geo3dml_schema_version记录源数据标准版
 ```sql
 CREATE TABLE g3d_crs_source (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  srs_id INTEGER NOT NULL UNIQUE REFERENCES gpkg_spatial_ref_sys(srs_id),
+  srs_id INTEGER NOT NULL REFERENCES gpkg_spatial_ref_sys(srs_id),
   geo3dml_crs_id TEXT,
   geo3dml_crs_param TEXT,
   vertical_category TEXT,
   vertical_value TEXT
 );
+CREATE INDEX idx_g3d_crs_source_srs_id ON g3d_crs_source (srs_id);
 ```
 
 无损保留Geo3DML元数据中的原始CRS字符串（CoordRefSysID、CoordRefSysParam、VerticalRefSysCategory、VerticalRefSysValue）。CRS映射规则见第9章。
@@ -670,7 +671,7 @@ Geo3DML的CRS信息位于ModelMetadata：CoordRefSysID（字符串标识）、Co
 | 3 | 局部工程坐标系（无公共定义） | 分配自定义srs_id（从1000000起递增），organization='Geo3DML'；definition写WKT1 LOCAL_CS，definition_12_063写WKT2 ENGCRS（工程坐标系，基准面名称取CRS标识） |
 | 4 | 无法识别且无WKT来源 | 写入失败并报错（不静默使用undefined）；写入端选项允许调用者显式提供WKT |
 
-CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，组合为EPSG代码按情形1处理（Geo3DML样例数据即此形式）。EPSG引用支持"EPSG:<代码>"、"urn:ogc:def:crs:EPSG:<版本>:<代码>"、"http(s)://www.opengis.net/def/crs/EPSG/<版本>/<代码>"三种写法，不区分大小写。非空且无法按情形1/2识别的标识按情形3处理；标识为空且无显式WKT时按情形4报错。
+CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，组合为EPSG代码按情形1处理（Geo3DML样例数据即此形式）。EPSG引用支持"EPSG:<代码>"、"urn:ogc:def:crs:EPSG:<版本>:<代码>"、"http(s)://www.opengis.net/def/crs/EPSG/<版本>/<代码>"三种写法，不区分大小写。非空且无法按情形1/2识别的标识按情形3处理；标识非空但无法识别且无显式WKT时按情形4报错。CoordRefSysID与CoordRefSysParam均为空（源数据缺少CRS元数据）时取srs_id=-1（undefined Cartesian），不臆造WKT。
 
 垂直参照系：VerticalRefSysCategory/Value原样存入g3d_crs_source；若能识别为已知垂直CRS（如EPSG高程基准），在definition_12_063中构造COMPD_CRCS复合坐标系（水平分量+VERTCRS垂直分量）；否则仅保留原始字符串，不臆造WKT。
 
@@ -681,7 +682,7 @@ CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，
 ### 9.4 关联约定
 
 1. CRS以模型为粒度：一个Model内全部要素类共用其CRS；要素表gpkg_geometry_columns.srs_id、gpkg_contents.srs_id、g3d_shape.srs_id均取该值。
-2. 同一文件内多个模型使用同一CRS时共享同一srs_id行；g3d_crs_source按srs_id去重，原始字符串以首次写入为准，冲突时报错。
+2. 同一文件内多个模型使用同一水平CRS时共享同一srs_id行；g3d_crs_source按完整原始字符串（水平+垂直）去重，水平CRS相同而垂直元数据不同时按模型保留多行；水平CRS原始字符串冲突时报错，以首次写入为准。
 3. 除srs_id为0或-1的行外，definition与definition_12_063至少一列须为有效定义（1.4 Annex F.10要求）；本扩展约定两列均写入有效值。
 
 ## 10. 元数据约定

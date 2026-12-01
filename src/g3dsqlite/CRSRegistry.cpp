@@ -12,12 +12,13 @@ namespace g3dsqlite {
 		const char* const CRSSourceSchemaSQL = R"SQL(
 CREATE TABLE IF NOT EXISTS g3d_crs_source (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  srs_id INTEGER NOT NULL UNIQUE REFERENCES gpkg_spatial_ref_sys(srs_id),
+  srs_id INTEGER NOT NULL REFERENCES gpkg_spatial_ref_sys(srs_id),
   geo3dml_crs_id TEXT,
   geo3dml_crs_param TEXT,
   vertical_category TEXT,
   vertical_value TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_g3d_crs_source_srs_id ON g3d_crs_source (srs_id);
 )SQL";
 
 		constexpr int LocalSrsIdBase = 1000000;
@@ -323,20 +324,24 @@ CREATE TABLE IF NOT EXISTS g3d_crs_source (
 			return false;
 		}
 		StepResult step = statement.Step();
-		if (step == StepResult::Done) {
-			return true;
+		while (step == StepResult::Row) {
+			std::string crsId = ColumnTextOrEmpty(statement, 0);
+			std::string crsParam = ColumnTextOrEmpty(statement, 1);
+			std::string verticalCategory = ColumnTextOrEmpty(statement, 2);
+			std::string verticalValue = ColumnTextOrEmpty(statement, 3);
+			if (crsId == metadata.GetCoordRefSysID() && crsParam == metadata.GetCoordRefSysParam()
+				&& verticalCategory == metadata.GetVerticalRefSysCategory() && verticalValue == metadata.GetVerticalRefSysValue()) {
+				exists = true;
+				return true;
+			}
+			if (crsId != metadata.GetCoordRefSysID() || crsParam != metadata.GetCoordRefSysParam()) {
+				SetStatus(false, "同一srs_id（" + std::to_string(srsId) + "）的水平CRS原始字符串冲突，以首次写入为准");
+				return false;
+			}
+			step = statement.Step();
 		}
-		if (step != StepResult::Row) {
+		if (step != StepResult::Done) {
 			SetStatus(false, "查询g3d_crs_source失败：" + statement.Error());
-			return false;
-		}
-		exists = true;
-		bool same = ColumnTextOrEmpty(statement, 0) == metadata.GetCoordRefSysID()
-			&& ColumnTextOrEmpty(statement, 1) == metadata.GetCoordRefSysParam()
-			&& ColumnTextOrEmpty(statement, 2) == metadata.GetVerticalRefSysCategory()
-			&& ColumnTextOrEmpty(statement, 3) == metadata.GetVerticalRefSysValue();
-		if (!same) {
-			SetStatus(false, "同一srs_id（" + std::to_string(srsId) + "）的Geo3DML原始CRS信息冲突，以首次写入为准");
 			return false;
 		}
 		return true;
@@ -346,6 +351,30 @@ CREATE TABLE IF NOT EXISTS g3d_crs_source (
 		SetStatus(true);
 		if (!EnsureSchema()) {
 			return false;
+		}
+		if (Trim(metadata.GetCoordRefSysID()).empty() && Trim(metadata.GetCoordRefSysParam()).empty()) {
+			srsId = -1;
+			bool sourceExists = false;
+			if (!CheckSourceConflict(srsId, metadata, sourceExists)) {
+				return false;
+			}
+			if (!sourceExists) {
+				SQLiteStatement statement;
+				if (!container_.Connection().Prepare("INSERT INTO g3d_crs_source (srs_id, geo3dml_crs_id, geo3dml_crs_param, vertical_category, vertical_value) VALUES (?, ?, ?, ?, ?);", statement)) {
+					SetStatus(false, "预编译g3d_crs_source插入语句失败：" + container_.Connection().Error());
+					return false;
+				}
+				bool bound = statement.BindInt(1, srsId)
+					&& BindTextOrNull(statement, 2, metadata.GetCoordRefSysID())
+					&& BindTextOrNull(statement, 3, metadata.GetCoordRefSysParam())
+					&& BindTextOrNull(statement, 4, metadata.GetVerticalRefSysCategory())
+					&& BindTextOrNull(statement, 5, metadata.GetVerticalRefSysValue());
+				if (!bound || statement.Step() != StepResult::Done) {
+					SetStatus(false, "写入g3d_crs_source失败：" + statement.Error());
+					return false;
+				}
+			}
+			return true;
 		}
 		ResolvedCRS resolved;
 		if (!ResolveHorizontalCRS(metadata.GetCoordRefSysID(), metadata.GetCoordRefSysParam(), resolved)) {

@@ -137,6 +137,17 @@ namespace {
 		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM gpkg_spatial_ref_sys WHERE srs_id = 4526;"), 1);
 	}
 
+	TEST_F(CRSRegistryTest, SameHorizontalDifferentVerticalKeepsMultipleRows) {
+		g3dsqlite::CRSRegistry registry(container_);
+		int srsId1 = 0;
+		int srsId2 = 0;
+		ASSERT_TRUE(registry.RegisterModelCRS(MakeMetadata("EPSG", "4526", "国家高程系", "1985年国家高程系"), srsId1)) << registry.Error();
+		ASSERT_TRUE(registry.RegisterModelCRS(MakeMetadata("EPSG", "4526", "大地高程系", ""), srsId2)) << registry.Error();
+		EXPECT_EQ(srsId1, srsId2);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_crs_source WHERE srs_id = 4526;"), 2);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM gpkg_spatial_ref_sys WHERE srs_id = 4526;"), 1);
+	}
+
 	TEST_F(CRSRegistryTest, ConflictingRawStringsFail) {
 		g3dsqlite::CRSRegistry registry(container_);
 		int srsId = 0;
@@ -198,11 +209,16 @@ namespace {
 		EXPECT_EQ(QueryText("SELECT definition FROM gpkg_spatial_ref_sys WHERE srs_id = " + std::to_string(srsId) + ";"), wkt.wkt1);
 	}
 
-	TEST_F(CRSRegistryTest, EmptyCRSIdentifierFails) {
+	TEST_F(CRSRegistryTest, EmptyCRSIdentifierUsesUndefinedCartesian) {
 		g3dsqlite::CRSRegistry registry(container_);
 		int srsId = 0;
-		EXPECT_FALSE(registry.RegisterModelCRS(MakeMetadata(""), srsId));
-		EXPECT_FALSE(registry.Error().empty());
+		ASSERT_TRUE(registry.RegisterModelCRS(MakeMetadata(""), srsId)) << registry.Error();
+		EXPECT_EQ(srsId, -1);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_crs_source WHERE srs_id = -1;"), 1);
+		int srsId2 = 0;
+		ASSERT_TRUE(registry.RegisterModelCRS(MakeMetadata(""), srsId2)) << registry.Error();
+		EXPECT_EQ(srsId2, -1);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_crs_source WHERE srs_id = -1;"), 1);
 	}
 
 	TEST(CRSRegistryStaticTest, ParseEPSGCode) {

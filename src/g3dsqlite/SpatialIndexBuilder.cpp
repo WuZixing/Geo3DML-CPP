@@ -184,13 +184,16 @@ namespace g3dsqlite {
 
 	bool SpatialIndexBuilder::RegisterGeometryFunctions() {
 		SetStatus(true);
+		if (geometryFunctionsRegistered_) {
+			return true;
+		}
 		sqlite3* db = container_.Connection().Handle();
 		const char* functionNames[] = { "ST_MinX", "ST_MaxX", "ST_MinY", "ST_MaxY" };
 		for (int i = 0; i < 4; ++i) {
 			int result = sqlite3_create_function_v2(db, functionNames[i], 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC,
 				reinterpret_cast<void*>(static_cast<std::intptr_t>(i)), EnvelopeFunction, nullptr, nullptr, nullptr);
 			if (result != SQLITE_OK) {
-				SetStatus(false, std::string("注册SQL函数失败：") + functionNames[i]);
+				SetStatus(false, std::string("注册SQL函数失败：") + functionNames[i] + "（" + sqlite3_errstr(result) + "：" + sqlite3_errmsg(db) + "）");
 				return false;
 			}
 		}
@@ -200,6 +203,7 @@ namespace g3dsqlite {
 			SetStatus(false, "注册SQL函数失败：ST_IsEmpty");
 			return false;
 		}
+		geometryFunctionsRegistered_ = true;
 		return true;
 	}
 

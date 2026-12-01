@@ -31,6 +31,7 @@ namespace g3dsqlite {
 		void SetStatus(bool isOK, const std::string& message = "");
 
 		Container& container_;
+		bool geometryFunctionsRegistered_ = false;
 		bool isOK_ = true;
 		std::string errorMessage_;
 	};
