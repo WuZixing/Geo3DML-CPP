@@ -318,7 +318,7 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 				return true;
 			}
 			std::filesystem::path imagePath(originalUri);
-			if (!imagePath.is_absolute() && !sourceDirectory.empty()) {
+			if (!std::filesystem::exists(imagePath) && !imagePath.is_absolute() && !sourceDirectory.empty()) {
 				imagePath = std::filesystem::path(sourceDirectory) / imagePath;
 			}
 			std::ifstream imageFile(imagePath, std::ios::binary);

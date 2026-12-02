@@ -39,6 +39,8 @@ add_library(libG3DSqlite STATIC
   StyleStore.h
   SpatialIndexBuilder.h
   LazyShapeProperty.h
+  Validator.h
+  XMLExport.h
 )
 add_library(Geo3DML::g3dsqlite ALIAS libG3DSqlite)
 

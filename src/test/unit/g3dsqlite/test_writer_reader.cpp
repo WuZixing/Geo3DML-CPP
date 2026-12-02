@@ -15,11 +15,13 @@
 #include <geo3dml/SurfaceSymbolizer.h>
 #include <geo3dml/TIN.h>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 
 #include "SQLiteConnection.h"
 #include "TestEnv.h"
+#include "XMLExport.h"
 
 namespace {
 
@@ -314,7 +316,7 @@ namespace {
 
 		g3dsqlite::Writer writer;
 		g3dsqlite::WriteOptions options;
-		options.schemaVersion = g3dxml::Schema_1_0;
+		options.schemaVersion = g3dxml::Schema_2_0;
 		options.sourceDirectory = g3dtest::Example1Dir().string();
 		ASSERT_TRUE(writer.WriteProject(*xmlProject, filePath_, options)) << writer.Error();
 
@@ -398,5 +400,158 @@ namespace {
 				EXPECT_EQ(gpkgLayer->GetStyleCount(), xmlLayer->GetStyleCount());
 			}
 		}
+	}
+
+	TEST_F(WriterReaderTest, GeoPackageToXMLRoundTripWithTexture) {
+		std::filesystem::path textureDir = g3dtest::TempOutputDir() / "export-textures";
+		std::filesystem::create_directories(textureDir);
+		{
+			std::ofstream imageFile(textureDir / "rock.png", std::ios::binary | std::ios::trunc);
+			imageFile << "\x89PNG\r\n\x1a\nexport-test-image";
+		}
+		geo3dml::Project project;
+		project.SetID("project-export");
+		project.SetName("导出工程");
+		geo3dml::Model* model = factory_.NewModel();
+		model->SetID("model-export");
+		model->SetName("导出模型");
+		geo3dml::FeatureClass* featureClass = factory_.NewFeatureClass();
+		featureClass->SetID("fc-export");
+		featureClass->SetName("导出要素类");
+		featureClass->AddField(geo3dml::Field().Name("depth").DataType(geo3dml::Field::Double));
+		geo3dml::Feature* feature = factory_.NewFeature();
+		feature->SetID("feature-export");
+		feature->SetField(geo3dml::FieldValue("depth", 12.5));
+		geo3dml::Point* point = factory_.NewPoint();
+		point->SetID("point-export");
+		point->SetPosition(100.25, 200.5, -300.75);
+		feature->SetGeometry(point);
+		featureClass->AddFeature(feature);
+		model->AddFeatureClass(featureClass);
+		project.AddModel(model);
+		geo3dml::Map* map = factory_.NewMap();
+		map->SetID("map-export");
+		map->SetName("导出地图");
+		geo3dml::Layer* layer = factory_.NewLayer();
+		layer->SetID("layer-export");
+		layer->SetBindingFeatureClassID("fc-export");
+		geo3dml::FeatureTypeStyle* style = new geo3dml::FeatureTypeStyle();
+		style->SetID("style-export");
+		geo3dml::StyleRuleEqualTo* rule = new geo3dml::StyleRuleEqualTo("gml:id", "feature-export");
+		geo3dml::SurfaceSymbolizer* symbolizer = new geo3dml::SurfaceSymbolizer();
+		geo3dml::PBRMaterial material;
+		geo3dml::Texture texture;
+		texture.SetImageURI("rock.png");
+		texture.SetImageMime("image/png");
+		material.SetBaseTexture(texture);
+		symbolizer->SetFrontMaterial(material);
+		rule->SetSymbolizer(symbolizer);
+		style->AddRule(rule);
+		layer->AddStyle(style);
+		map->AddLayer(layer);
+		project.AddMap(map);
+
+		g3dsqlite::Writer writer;
+		g3dsqlite::WriteOptions options;
+		options.sourceDirectory = textureDir.string();
+		ASSERT_TRUE(writer.WriteProject(project, filePath_, options)) << writer.Error();
+
+		std::filesystem::path exportDir = g3dtest::TempOutputDir() / "export-xml";
+		std::filesystem::remove_all(exportDir);
+		std::filesystem::create_directories(exportDir);
+		std::string xmlPath = (exportDir / "project.xml").string();
+		std::string errorMessage;
+		ASSERT_TRUE(g3dsqlite::ExportGeoPackageToXML(filePath_, xmlPath, errorMessage)) << errorMessage;
+		EXPECT_TRUE(std::filesystem::exists(exportDir / "rock.png"));
+
+		g3dxml::XMLReader xmlReader(&factory_);
+		std::unique_ptr<geo3dml::Object> reloaded(xmlReader.LoadXMLFile(xmlPath));
+		ASSERT_NE(reloaded, nullptr) << xmlReader.Error();
+		geo3dml::Project* reloadedProject = dynamic_cast<geo3dml::Project*>(reloaded.get());
+		ASSERT_NE(reloadedProject, nullptr);
+		ASSERT_EQ(reloadedProject->GetModelCount(), 1);
+		geo3dml::Model* reloadedModel = reloadedProject->GetModelAt(0);
+		EXPECT_EQ(reloadedModel->GetID(), "model-export");
+		ASSERT_EQ(reloadedModel->GetFeatureClassCount(), 1);
+		ASSERT_EQ(reloadedModel->GetFeatureClassAt(0)->GetFeatureCount(), 1);
+		geo3dml::Feature* reloadedFeature = reloadedModel->GetFeatureClassAt(0)->GetFeatureAt(0);
+		EXPECT_EQ(reloadedFeature->GetID(), "feature-export");
+		EXPECT_DOUBLE_EQ(reloadedFeature->GetField("depth")->GetDouble(), 12.5);
+		geo3dml::Point* reloadedPoint = dynamic_cast<geo3dml::Point*>(reloadedFeature->GetGeometry());
+		ASSERT_NE(reloadedPoint, nullptr);
+		EXPECT_DOUBLE_EQ(reloadedPoint->GetX(), 100.25);
+		EXPECT_DOUBLE_EQ(reloadedPoint->GetZ(), -300.75);
+		ASSERT_EQ(reloadedProject->GetMapCount(), 1);
+		geo3dml::Layer* reloadedLayer = reloadedProject->GetMapAt(0)->GetLayerAt(0);
+		ASSERT_EQ(reloadedLayer->GetStyleCount(), 1);
+		geo3dml::StyleRuleEqualTo* reloadedRule = dynamic_cast<geo3dml::StyleRuleEqualTo*>(reloadedLayer->GetStyleAt(0)->GetRuleAt(0));
+		ASSERT_NE(reloadedRule, nullptr);
+		EXPECT_EQ(reloadedRule->GetValueLiteral(), "feature-export");
+		geo3dml::SurfaceSymbolizer* reloadedSym = dynamic_cast<geo3dml::SurfaceSymbolizer*>(reloadedRule->GetSymbolizer());
+		ASSERT_NE(reloadedSym, nullptr);
+		EXPECT_EQ(std::filesystem::path(reloadedSym->GetFrontMaterial().GetBaseTexture().GetImageURI()).filename().string(), "rock.png");
+		std::filesystem::remove_all(exportDir);
+		std::filesystem::remove_all(textureDir);
+	}
+
+	TEST_F(WriterReaderTest, Example1GeoPackageToXMLRoundTrip) {
+		std::string xmlPath = (g3dtest::Example1Dir() / "project.xml").string();
+		g3dxml::XMLReader xmlReader(&factory_);
+		std::unique_ptr<geo3dml::Object> xmlObject(xmlReader.LoadXMLFile(xmlPath));
+		ASSERT_NE(xmlObject, nullptr) << xmlReader.Error();
+		geo3dml::Project* xmlProject = dynamic_cast<geo3dml::Project*>(xmlObject.get());
+		ASSERT_NE(xmlProject, nullptr);
+
+		g3dsqlite::Writer writer;
+		g3dsqlite::WriteOptions options;
+		options.schemaVersion = g3dxml::Schema_2_0;
+		options.sourceDirectory = g3dtest::Example1Dir().string();
+		ASSERT_TRUE(writer.WriteProject(*xmlProject, filePath_, options)) << writer.Error();
+
+		std::filesystem::path exportDir = g3dtest::TempOutputDir() / "example1-export-xml";
+		std::filesystem::remove_all(exportDir);
+		std::filesystem::create_directories(exportDir);
+		std::string exportedXmlPath = (exportDir / "project.xml").string();
+		std::string errorMessage;
+		ASSERT_TRUE(g3dsqlite::ExportGeoPackageToXML(filePath_, exportedXmlPath, errorMessage)) << errorMessage;
+
+		g3dxml::XMLReader reloadedReader(&factory_);
+		std::unique_ptr<geo3dml::Object> reloadedObject(reloadedReader.LoadXMLFile(exportedXmlPath));
+		ASSERT_NE(reloadedObject, nullptr) << reloadedReader.Error();
+		geo3dml::Project* reloadedProject = dynamic_cast<geo3dml::Project*>(reloadedObject.get());
+		ASSERT_NE(reloadedProject, nullptr);
+		ASSERT_EQ(reloadedProject->GetModelCount(), xmlProject->GetModelCount());
+		for (int m = 0; m < xmlProject->GetModelCount(); ++m) {
+			geo3dml::Model* originalModel = xmlProject->GetModelAt(m);
+			geo3dml::Model* reloadedModel = reloadedProject->GetModelAt(m);
+			EXPECT_EQ(reloadedModel->GetID(), originalModel->GetID());
+			ASSERT_EQ(reloadedModel->GetFeatureClassCount(), originalModel->GetFeatureClassCount());
+			for (int f = 0; f < originalModel->GetFeatureClassCount(); ++f) {
+				geo3dml::FeatureClass* originalClass = originalModel->GetFeatureClassAt(f);
+				geo3dml::FeatureClass* reloadedClass = reloadedModel->GetFeatureClassAt(f);
+				EXPECT_EQ(reloadedClass->GetID(), originalClass->GetID());
+				ASSERT_EQ(reloadedClass->GetFeatureCount(), originalClass->GetFeatureCount());
+				for (int i = 0; i < originalClass->GetFeatureCount(); ++i) {
+					geo3dml::Feature* originalFeature = originalClass->GetFeatureAt(i);
+					geo3dml::Feature* reloadedFeature = reloadedClass->GetFeatureAt(i);
+					EXPECT_EQ(reloadedFeature->GetID(), originalFeature->GetID());
+					geo3dml::Geometry* originalGeometry = originalFeature->GetGeometry();
+					geo3dml::Geometry* reloadedGeometry = reloadedFeature->GetGeometry();
+					if (originalGeometry == nullptr) {
+						EXPECT_EQ(reloadedGeometry, nullptr);
+						continue;
+					}
+					ASSERT_NE(reloadedGeometry, nullptr);
+					geo3dml::Box3D originalBox = originalGeometry->GetMinimumBoundingRectangle();
+					geo3dml::Box3D reloadedBox = reloadedGeometry->GetMinimumBoundingRectangle();
+					EXPECT_DOUBLE_EQ(reloadedBox.min.x, originalBox.min.x);
+					EXPECT_DOUBLE_EQ(reloadedBox.max.y, originalBox.max.y);
+					EXPECT_DOUBLE_EQ(reloadedBox.min.z, originalBox.min.z);
+				}
+			}
+			EXPECT_EQ(reloadedModel->GetFeatureRelationCount(), originalModel->GetFeatureRelationCount());
+		}
+		ASSERT_EQ(reloadedProject->GetMapCount(), xmlProject->GetMapCount());
+		std::filesystem::remove_all(exportDir);
 	}
 }

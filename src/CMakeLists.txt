@@ -20,3 +20,11 @@ option(Build_Geo3DML_CPP_Test "是否编译Geo3DML-CPP库的测试程序？" OFF
 if(Build_Geo3DML_CPP_Test)
   add_subdirectory(test)
 endif()
+
+option(Build_Geo3DML_CPP_Tools "是否编译Geo3DML-CPP库的命令行工具（依赖G3DSQLITE库）？" OFF)
+if(Build_Geo3DML_CPP_Tools)
+  if(NOT USE_G3DSQLITE_LIBRARIES)
+    message(FATAL_ERROR "Build_Geo3DML_CPP_Tools requires USE_G3DSQLITE_LIBRARIES=ON")
+  endif()
+  add_subdirectory(tool)
+endif()

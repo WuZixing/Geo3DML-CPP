@@ -1,7 +1,7 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.13.0
-日期：2026-12-01
+版本：v0.14.0
+日期：2026-12-02
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
 
@@ -959,6 +959,15 @@ namespace g3dsqlite {
 | 6 | Reader/Writer集成 | include/g3dsqlite/Writer.h、Reader.h、LazyShapeProperty | 单事务写入（失败回滚删文件）、属性场懒加载、BindFeatureClassesToLayers重建绑定、data/example-1 XML→GeoPackage→对象语义往返测试接入CTest |
 
 阶段3同步修复的g3dxml缺陷：XMLFeatureReader对自闭合空值元素（如`<swe:Text />`）读取越界导致后续要素被静默丢弃，已修复并由example-1往返测试覆盖。
+
+阶段4产出（模块13）：
+
+| # | 项 | 实现 | 说明 |
+|---|---|---|---|
+| 1 | 合规校验器 | Validator（src/g3dsqlite） | 15.1清单全部10项检查，收集全部问题不短路；含要素表登记、扩展完整性、跨表引用与ID唯一性、value_count一致性、几何BLOB自洽与Requirement 152、1.4触发器组与包络覆盖、RTE一致性 |
+| 2 | XML↔GeoPackage互转命令行 | g3dconvert（src/tool，选项Build_Geo3DML_CPP_Tools） | xml2gpkg（标准版本探测/选项、压缩/索引/纹理/预览开关）、gpkg2xml（纹理导出与URI还原、标准版本取自g3d_info）、validate三个子命令 |
+| 3 | 导出模块 | XMLExport（src/g3dsqlite） | GeoPackage→Geo3DML XML：内嵌纹理导出为XML同目录文件，gpkg-texture URI还原为导出文件名 |
+| 4 | 往返测试与样例 | test_validator.cpp、test_writer_reader.cpp扩展、data/example-1.gpkg | XML→GeoPackage→对象、GeoPackage→XML→对象双向往返（含example-1真实数据与纹理）；example-1转换样例（--schema-version 2.0，源数据为v1/v2混合命名空间） |
 
 ## 15. 校验、测试与往返保真
 
