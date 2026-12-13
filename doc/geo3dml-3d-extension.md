@@ -1,6 +1,6 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.8
+版本：v1.0.9
 日期：2026-12-13
 扩展版本：1.0（记录于g3d_info.extension_version）
 
@@ -23,22 +23,22 @@
 总体策略为"核心标准合规 + 注册自定义扩展"：
 
 1. 属性数据、2D/2.5D几何、字段语义、元数据、坐标参照系、纹理媒体关联，按GeoPackage核心标准与已采纳扩展存储，保证QGIS/GDAL等通用工具可读写这部分内容。
-2. 三维几何（TIN及六类体几何）、属性场、要素关系、工程层级、样式等核心标准无法表达的内容，以本扩展的注册表存储。扩展几何采用Geo3DML标准自身定义的WKB扩展编码（Geo3DML标准§8.4.2），本扩展仅定义容器级约定，不定义私有几何编码。
+2. 三维几何（TIN及六类体几何）、属性场、要素关系、工程层级、样式等核心标准无法表达的内容，以本扩展的注册表存储。扩展几何采用Geo3DML标准自身定义的WKB扩展编码（Geo3DML标准§8.4.2），本扩展仅定义容器级约定，不额外定义私有几何编码。
 3. 一个GeoPackage文件对应一个Geo3DML工程（Project）或一个独立模型（Model）。
 
 ### 1.3 关键标准约束
 
 | # | 约束 | 对本扩展的影响 |
 |---|---|---|
-| 1 | GeoPackage核心几何类型仅8种线性类型，不含TIN/POLYHEDRALSURFACE | TIN与体几何不能进入要素表几何列的核心编码，须以本扩展的g3d_shape表存储 |
-| 2 | Annex F.1非线性几何扩展不含TIN；F.2用户自定义几何类型的GeoPackageBinary编码扩展已于2016年被移除 | ExtendedGeoPackageBinary（flags bit5=1）路线不可用，三维几何必须走自定义表+BLOB |
-| 3 | attributes表必须具有INTEGER PRIMARY KEY AUTOINCREMENT列（Requirement 119） | 本扩展全部数据表统一使用 id INTEGER PRIMARY KEY AUTOINCREMENT |
-| 4 | RTree空间索引扩展仅二维，RTree坐标为32位浮点 | 三维索引以本扩展自定义；索引包络须外扩并精确复核 |
-| 5 | gpkg_geometry_columns的z/m列取值：0禁止、1必须、2可选 | 带Z的核心几何声明z=2、m=0 |
-| 6 | F.4几何类型触发器、F.5几何SRS触发器扩展已弃用 | 几何类型/SRS一致性由读写层校验，不建这两类触发器 |
-| 7 | Related Tables Extension的relation_name限media、simple_attributes、features、attributes、tiles或 x-<author>_<name> 形式 | 纹理用标准media类；地质要素关系语义超出RTE表达能力，用本扩展自定义表 |
-| 8 | GeoPackage 1.4重构RTree索引触发器：update1、update3弃用，由update5与update6+update7取代 | 必须创建1.4触发器组，不得创建弃用触发器 |
-| 9 | Requirement 152：空几何须置空标志、包络指示为0，空Point以IEEE-754 quiet NaN坐标编码 | 核心几何编码器按此实现 |
+| 1 | GeoPackage核心几何类型仅8种线性类型，不含TIN/POLYHEDRALSURFACE。 | TIN与体几何不能进入要素表几何列的核心编码，须以本扩展的g3d_shape表存储。 |
+| 2 | Annex F.1非线性几何扩展不含TIN；F.2用户自定义几何类型的GeoPackageBinary编码扩展已于2016年被移除。 | ExtendedGeoPackageBinary（flags bit5=1）路线不可用，扩展的三维几何数据用自定义表+BLOB的方案。 |
+| 3 | attributes表必须具有INTEGER PRIMARY KEY AUTOINCREMENT列（Requirement 119）。 | 本扩展全部数据表统一使用 id INTEGER PRIMARY KEY AUTOINCREMENT。 |
+| 4 | RTree空间索引扩展仅二维，RTree坐标为32位浮点。 | 三维索引以本扩展自定义；索引包络须外扩并精确复核。 |
+| 5 | gpkg_geometry_columns的z/m列取值：0禁止、1必须、2可选。 | 带Z的核心几何声明z=2、m=0。 |
+| 6 | F.4几何类型触发器、F.5几何SRS触发器扩展已弃用。 | 几何类型/SRS一致性由读写层校验，不建这两类触发器。 |
+| 7 | Related Tables Extension的relation_name限media、simple_attributes、features、attributes、tiles或 x-<author>_<name> 形式。 | 纹理用标准media类；地质要素关系语义超出RTE表达能力，用本扩展自定义表。 |
+| 8 | GeoPackage 1.4重构RTree索引触发器：update1、update3弃用，由update5与update6+update7取代。 | 必须创建1.4触发器组，不得创建弃用触发器。 |
+| 9 | Requirement 152：空几何须置空标志、包络指示为0，空Point以IEEE-754 quiet NaN坐标编码。 | 核心几何编码器按此实现。 |
 
 ## 2. 规范性引用
 
@@ -106,7 +106,7 @@ definition列取值：标准扩展用各自规范URL，优先使用1.4版永久�
 ### 5.1 表与列命名
 
 1. 自定义表一律以 `g3d_` 为前缀；RTree索引表按标准模板 `rtree_<表名>_<列名>`。
-2. 要素表名：`fc_<净化后的要素类名>_<g3d_feature_class.id>`（末段为要素类注册行的整型主键）。净化规则：仅保留 [A-Za-z0-9_]，其余字符替换为 `_`；首字符为数字时前置 `t`；总长截断至64字符。物理表名与Geo3DML要素类的对应关系记录于 g3d_feature_class.table_name。
+2. 要素表名：`fc_<净化后的要素类名>_<g3d_feature_class.id>`（末段为要素类注册行的整型主键）。净化规则：仅保留 [A-Za-z0-9_]，其余字符替换为 `_`；总长截断至64字符。物理表名与Geo3DML要素类的对应关系记录于 g3d_feature_class.table_name。
 3. 要素表保留列：`fid`、`g3d_id`、`g3d_name`、`geom`。属性列一律命名为 `f_<Field.Name>`：不检查与保留列的冲突、不检查标识符合法性、不做净化，全部字段列统一加前缀 `f_`（结构上即避免与保留列冲突）；Field.Name原样保留，DDL中以引号标识符（双引号）书写以容纳任意字符。原始字段名记录于gpkg_data_columns.name。若两个字段名在SQLite标识符比较下重名（ASCII不区分大小写），CREATE TABLE执行失败并报错。
 
 ### 5.2 对象标识
