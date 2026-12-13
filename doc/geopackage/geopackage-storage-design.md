@@ -1,6 +1,6 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.14.3
+版本：v0.14.4
 日期：2026-12-13
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
@@ -98,7 +98,7 @@ definition列取值：标准扩展用各自规范URL，优先使用1.4版永久�
 
 1. 自定义表一律以 `g3d_` 为前缀；RTree索引表按标准模板 `rtree_<表名>_<列名>`。
 2. 要素表名：`fc_<净化后的要素类名>_<g3d_feature_class.id>`（末段为要素类注册行的整型主键）。净化规则：仅保留 [A-Za-z0-9_]，其余字符替换为 `_`；首字符为数字时前置 `t`；总长截断至64字符。物理表名与Geo3DML要素类的对应关系记录于 g3d_feature_class.table_name。
-3. 要素表保留列：`fid`、`g3d_id`、`g3d_name`、`geom`。属性列一律命名为 `f_<Field.Name>`：不检查与保留列的冲突、不检查标识符合法性、不做净化，全部字段列统一加前缀 `f_`（结构上即避免与保留列冲突）；Field.Name原样保留，DDL中以引号标识符（双引号）书写以容纳任意字符。原始字段名记录于 g3d_field_meta.field_name 与 gpkg_data_columns.name。若两个字段名在SQLite标识符比较下重名（ASCII不区分大小写），CREATE TABLE执行失败并报错。
+3. 要素表保留列：`fid`、`g3d_id`、`g3d_name`、`geom`。属性列一律命名为 `f_<Field.Name>`：不检查与保留列的冲突、不检查标识符合法性、不做净化，全部字段列统一加前缀 `f_`（结构上即避免与保留列冲突）；Field.Name原样保留，DDL中以引号标识符（双引号）书写以容纳任意字符。原始字段名记录于gpkg_data_columns.name。若两个字段名在SQLite标识符比较下重名（ASCII不区分大小写），CREATE TABLE执行失败并报错。
 4. 对象标识：Geo3DML对象继承gml:AbstractGMLType（GML 3.2.1），其gml:id为xs:ID类型（NCName），标准不要求UUID——标准文档示例即使用"s1-LineString-21"这类标识，本仓库样例数据恰为UUID。因此：
    - 各对象表以 `g3d_id TEXT NOT NULL UNIQUE` 列存储gml:id原始字符串，逐字保留、区分大小写，不做任何规范化（不转小写、不补前缀、不校验格式）；存储层将ID视为不透明字符串，NCName格式合法性属XML层问题，由g3dxml处理。
    - 跨表引用列命名为 `<对象>_g3d_id`（如project_g3d_id、model_g3d_id、target_shape_g3d_id），值为目标对象的g3d_id；整型 id/fid 仅作容器内主键与行级元数据引用。
@@ -440,20 +440,17 @@ Schema扩展（gpkg_data_columns）：
 | 5 | mime_type | NULL（非BLOB列） |
 | 6 | constraint_name | 可选，指向gpkg_data_column_constraints |
 
-自定义补充表（Schema扩展无Uom/NoData/Definition槽位）：
+自定义补充表（Schema扩展无值类型/Uom/Definition/NoData槽位）。Field.Name/Label/Description以gpkg_data_columns.name/title/description为权威，本表不重复存储，两表按(table_name, column_name)关联：
 
 ```sql
 CREATE TABLE g3d_field_meta (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
   table_name TEXT NOT NULL,
   column_name TEXT NOT NULL,
-  field_name TEXT NOT NULL,
   value_type TEXT NOT NULL
     CHECK (value_type IN ('Text','Integer','Double','Boolean','Category','Object')),
-  label TEXT,
   uom TEXT,
   definition TEXT,
-  description TEXT,
   no_data_value TEXT,
   UNIQUE(table_name, column_name)
 );

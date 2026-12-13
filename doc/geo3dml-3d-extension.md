@@ -1,6 +1,6 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.7
+版本：v1.0.8
 日期：2026-12-13
 扩展版本：1.0（记录于g3d_info.extension_version）
 
@@ -107,7 +107,7 @@ definition列取值：标准扩展用各自规范URL，优先使用1.4版永久�
 
 1. 自定义表一律以 `g3d_` 为前缀；RTree索引表按标准模板 `rtree_<表名>_<列名>`。
 2. 要素表名：`fc_<净化后的要素类名>_<g3d_feature_class.id>`（末段为要素类注册行的整型主键）。净化规则：仅保留 [A-Za-z0-9_]，其余字符替换为 `_`；首字符为数字时前置 `t`；总长截断至64字符。物理表名与Geo3DML要素类的对应关系记录于 g3d_feature_class.table_name。
-3. 要素表保留列：`fid`、`g3d_id`、`g3d_name`、`geom`。属性列一律命名为 `f_<Field.Name>`：不检查与保留列的冲突、不检查标识符合法性、不做净化，全部字段列统一加前缀 `f_`（结构上即避免与保留列冲突）；Field.Name原样保留，DDL中以引号标识符（双引号）书写以容纳任意字符。原始字段名记录于 g3d_field_meta.field_name 与 gpkg_data_columns.name。若两个字段名在SQLite标识符比较下重名（ASCII不区分大小写），CREATE TABLE执行失败并报错。
+3. 要素表保留列：`fid`、`g3d_id`、`g3d_name`、`geom`。属性列一律命名为 `f_<Field.Name>`：不检查与保留列的冲突、不检查标识符合法性、不做净化，全部字段列统一加前缀 `f_`（结构上即避免与保留列冲突）；Field.Name原样保留，DDL中以引号标识符（双引号）书写以容纳任意字符。原始字段名记录于gpkg_data_columns.name。若两个字段名在SQLite标识符比较下重名（ASCII不区分大小写），CREATE TABLE执行失败并报错。
 
 ### 5.2 对象标识
 
@@ -343,20 +343,17 @@ Field到列的映射：
 
 Schema扩展（gpkg_data_columns）登记：table_name/column_name=物理表名/列名，name=Field.Name（原始字段名），title=Field.Label，description=Field.Description，mime_type=NULL（非BLOB列），constraint_name可选指向gpkg_data_column_constraints。
 
-Schema扩展无Uom/NoData/Definition槽位，以自定义表补充：
+Schema扩展无值类型/Uom/Definition/NoData槽位，以自定义表补充。Field.Name/Label/Description以gpkg_data_columns.name/title/description为权威，本表不重复存储，两表按(table_name, column_name)关联：
 
 ```sql
 CREATE TABLE g3d_field_meta (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
   table_name TEXT NOT NULL,
   column_name TEXT NOT NULL,
-  field_name TEXT NOT NULL,
   value_type TEXT NOT NULL
     CHECK (value_type IN ('Text','Integer','Double','Boolean','Category','Object')),
-  label TEXT,
   uom TEXT,
   definition TEXT,
-  description TEXT,
   no_data_value TEXT,
   UNIQUE(table_name, column_name)
 );
