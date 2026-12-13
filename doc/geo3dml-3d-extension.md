@@ -1,6 +1,6 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.9
+版本：v1.0.10
 日期：2026-12-13
 扩展版本：1.0（记录于g3d_info.extension_version）
 
@@ -416,14 +416,12 @@ CREATE TABLE g3d_property_field (
 
 CREATE TABLE g3d_property_values (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  property_id INTEGER NOT NULL REFERENCES g3d_property(id) ON DELETE CASCADE,
-  field_index INTEGER NOT NULL,
+  property_field_id INTEGER NOT NULL UNIQUE REFERENCES g3d_property_field(id) ON DELETE CASCADE,
   value_count INTEGER NOT NULL,
   encoding TEXT NOT NULL CHECK (encoding IN ('f64','i32','u8','text')),
   compressed INTEGER NOT NULL DEFAULT 0,
   chunked INTEGER NOT NULL DEFAULT 0,
-  "values" BLOB,
-  UNIQUE(property_id, field_index)
+  "values" BLOB
 );
 
 CREATE TABLE g3d_property_values_chunk (

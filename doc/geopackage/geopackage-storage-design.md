@@ -1,6 +1,6 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.14.5
+版本：v0.14.6
 日期：2026-12-13
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
@@ -604,14 +604,12 @@ CREATE TABLE g3d_property_field (
 
 CREATE TABLE g3d_property_values (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  property_id INTEGER NOT NULL REFERENCES g3d_property(id) ON DELETE CASCADE,
-  field_index INTEGER NOT NULL,
+  property_field_id INTEGER NOT NULL UNIQUE REFERENCES g3d_property_field(id) ON DELETE CASCADE,
   value_count INTEGER NOT NULL,
   encoding TEXT NOT NULL CHECK (encoding IN ('f64','i32','u8','text')),
   compressed INTEGER NOT NULL DEFAULT 0,
   chunked INTEGER NOT NULL DEFAULT 0,
-  "values" BLOB,
-  UNIQUE(property_id, field_index)
+  "values" BLOB
 );
 
 CREATE TABLE g3d_property_values_chunk (
