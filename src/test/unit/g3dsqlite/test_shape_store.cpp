@@ -45,8 +45,8 @@ namespace {
 	TEST_F(ShapeStoreTest, EnsureSchemaCreatesTablesAndRegistration) {
 		g3dsqlite::ShapeStore store(container_);
 		ASSERT_TRUE(store.EnsureSchema()) << store.Error();
-		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('g3d_shape', 'g3d_shape_chunk');"), 2);
-		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM gpkg_extensions WHERE table_name IN ('g3d_shape', 'g3d_shape_chunk') AND extension_name = 'geo3dml_3d';"), 2);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'g3d_shape';"), 1);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM gpkg_extensions WHERE table_name = 'g3d_shape' AND extension_name = 'geo3dml_3d';"), 1);
 	}
 
 	TEST_F(ShapeStoreTest, WriteTINShapeCompressedAndReadBack) {
@@ -65,7 +65,6 @@ namespace {
 		std::int64_t shapeRowId = 0;
 		ASSERT_TRUE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, g3dsqlite::ShapeWriteOptions(), shapeRowId)) << store.Error();
 		EXPECT_EQ(QueryInt("SELECT compressed FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
-		EXPECT_EQ(QueryInt("SELECT chunked FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 0);
 		EXPECT_EQ(QueryInt("SELECT min_x FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 0);
 		EXPECT_EQ(QueryInt("SELECT max_y FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
 		std::string readBytes;
@@ -97,7 +96,7 @@ namespace {
 		EXPECT_EQ(static_cast<unsigned char>(readBytes[0]), 1);
 	}
 
-	TEST_F(ShapeStoreTest, LargeShapeIsChunked) {
+	TEST_F(ShapeStoreTest, LargeShapeStoredAsSingleBlob) {
 		g3dsqlite::ShapeStore store(container_);
 		ASSERT_TRUE(store.EnsureSchema()) << store.Error();
 		std::unique_ptr<geo3dml::TIN> tin(factory_.NewTIN());
@@ -107,12 +106,9 @@ namespace {
 		}
 		g3dsqlite::ShapeWriteOptions options;
 		options.compressBlobs = false;
-		options.chunkThresholdMB = 1;
 		std::int64_t shapeRowId = 0;
 		ASSERT_TRUE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, options, shapeRowId)) << store.Error();
-		EXPECT_EQ(QueryInt("SELECT chunked FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
-		EXPECT_EQ(QueryInt("SELECT shape IS NULL FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
-		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_shape_chunk WHERE shape_id = " + std::to_string(shapeRowId) + ";"), 2);
+		EXPECT_EQ(QueryInt("SELECT shape IS NULL FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 0);
 		std::string readBytes;
 		ASSERT_TRUE(store.ReadShapeBytes(shapeRowId, readBytes)) << store.Error();
 		EXPECT_EQ(readBytes.size(), 5u + 4u + 480000u * 38u + 4u);

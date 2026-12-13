@@ -194,10 +194,12 @@ namespace {
 
 		g3dsqlite::PropertyStore store(container_);
 		std::int64_t propertyRowId = 0;
-		ASSERT_TRUE(store.WriteProperty(property.get(), tin.get(), g3dsqlite::ShapeWriteOptions(), propertyRowId)) << store.Error();
-		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_property_values WHERE property_id = " + std::to_string(propertyRowId) + ";"), 4);
-		EXPECT_EQ(QueryInt("SELECT value_count FROM g3d_property_values WHERE property_id = " + std::to_string(propertyRowId) + " AND field_index = 0;"), 3);
-		EXPECT_EQ(QueryInt("SELECT compressed FROM g3d_property_values WHERE property_id = " + std::to_string(propertyRowId) + " AND field_index = 0;"), 1);
+		ASSERT_TRUE(store.WriteProperty(property.get(), tin.get(), g3dsqlite::PropertyWriteOptions(), propertyRowId)) << store.Error();
+		const std::string valuesByField = " FROM g3d_property_values v JOIN g3d_property_field f ON f.id = v.property_field_id WHERE f.property_id = " + std::to_string(propertyRowId);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*)" + valuesByField + ";"), 4);
+		EXPECT_EQ(QueryInt("SELECT v.value_count" + valuesByField + " AND f.field_index = 0;"), 3);
+		EXPECT_EQ(QueryInt("SELECT v.compressed" + valuesByField + " AND f.field_index = 0;"), 1);
+		EXPECT_EQ(QueryInt("SELECT v.chunked" + valuesByField + " AND f.field_index = 0;"), 0);
 
 		std::unique_ptr<geo3dml::ShapeProperty> restored(store.ReadProperty(propertyRowId, &factory_));
 		ASSERT_NE(restored, nullptr) << store.Error();
@@ -243,7 +245,7 @@ namespace {
 		property->DoubleValue(0, 1, 2.0);
 		g3dsqlite::PropertyStore store(container_);
 		std::int64_t propertyRowId = 0;
-		EXPECT_FALSE(store.WriteProperty(property.get(), tin.get(), g3dsqlite::ShapeWriteOptions(), propertyRowId));
+		EXPECT_FALSE(store.WriteProperty(property.get(), tin.get(), g3dsqlite::PropertyWriteOptions(), propertyRowId));
 		EXPECT_FALSE(store.Error().empty());
 	}
 
@@ -259,7 +261,7 @@ namespace {
 		property->DoubleValue(0, 0, 1.0);
 		g3dsqlite::PropertyStore store(container_);
 		std::int64_t propertyRowId = 0;
-		EXPECT_FALSE(store.WriteProperty(property.get(), tin.get(), g3dsqlite::ShapeWriteOptions(), propertyRowId));
+		EXPECT_FALSE(store.WriteProperty(property.get(), tin.get(), g3dsqlite::PropertyWriteOptions(), propertyRowId));
 	}
 
 	TEST_F(PropertyStoreTest, CuboidVoxelPropertyAndEdgeSampling) {
@@ -278,7 +280,7 @@ namespace {
 		voxelProperty->DoubleValue(0, 0, 2.65);
 		g3dsqlite::PropertyStore store(container_);
 		std::int64_t voxelRowId = 0;
-		ASSERT_TRUE(store.WriteProperty(voxelProperty.get(), cuboid.get(), g3dsqlite::ShapeWriteOptions(), voxelRowId)) << store.Error();
+		ASSERT_TRUE(store.WriteProperty(voxelProperty.get(), cuboid.get(), g3dsqlite::PropertyWriteOptions(), voxelRowId)) << store.Error();
 
 		std::unique_ptr<geo3dml::ShapeProperty> edgeProperty(factory_.NewShapeProperty());
 		edgeProperty->Target("cuboid-prop", geo3dml::ShapeProperty::Edge);
@@ -287,7 +289,7 @@ namespace {
 			edgeProperty->DoubleValue(0, i, i * 0.5);
 		}
 		std::int64_t edgeRowId = 0;
-		ASSERT_TRUE(store.WriteProperty(edgeProperty.get(), cuboid.get(), g3dsqlite::ShapeWriteOptions(), edgeRowId)) << store.Error();
+		ASSERT_TRUE(store.WriteProperty(edgeProperty.get(), cuboid.get(), g3dsqlite::PropertyWriteOptions(), edgeRowId)) << store.Error();
 
 		std::unique_ptr<geo3dml::ShapeProperty> restoredEdge(store.ReadProperty(edgeRowId, &factory_));
 		ASSERT_NE(restoredEdge, nullptr) << store.Error();
@@ -302,7 +304,44 @@ namespace {
 	TEST_F(PropertyStoreTest, EnsureSchemaRegistersExtensions) {
 		g3dsqlite::PropertyStore store(container_);
 		ASSERT_TRUE(store.EnsureSchema()) << store.Error();
-		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('g3d_property', 'g3d_property_field', 'g3d_property_values');"), 3);
-		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM gpkg_extensions WHERE table_name IN ('g3d_property', 'g3d_property_field', 'g3d_property_values') AND extension_name = 'geo3dml_3d';"), 3);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('g3d_property', 'g3d_property_field', 'g3d_property_values', 'g3d_property_values_chunk');"), 4);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM gpkg_extensions WHERE table_name IN ('g3d_property', 'g3d_property_field', 'g3d_property_values', 'g3d_property_values_chunk') AND extension_name = 'geo3dml_3d';"), 4);
+	}
+
+	TEST_F(PropertyStoreTest, LargeValueArrayIsChunkedAndCascadesOnDelete) {
+		std::unique_ptr<geo3dml::RectifiedGrid> grid(factory_.NewRectifiedGrid(geo3dml::Point3D(0, 0, 0), 1, 1, 1, 200, 200, 60));
+		grid->SetID("grid-chunk");
+		std::int64_t shapeRowId = 0;
+		ASSERT_TRUE(shapeStore_.WriteShape(grid.get(), "fc_grid_1", 1, 4326, g3dsqlite::ShapeWriteOptions(), shapeRowId)) << shapeStore_.Error();
+		const int voxelCount = 200 * 200 * 60;
+		std::unique_ptr<geo3dml::ShapeProperty> property(factory_.NewShapeProperty());
+		property->SetID("prop-chunk");
+		property->Target("grid-chunk", geo3dml::ShapeProperty::Voxel);
+		property->AddField(geo3dml::Field().Name("v").DataType(geo3dml::Field::Double));
+		property->FillDoubleValue("v", voxelCount, 0.25);
+		property->DoubleValue(0, 0, 1.5);
+		property->DoubleValue(0, voxelCount - 1, -9999.25);
+		g3dsqlite::PropertyStore store(container_);
+		g3dsqlite::PropertyWriteOptions options;
+		options.compressBlobs = false;
+		options.chunkThresholdMB = 1;
+		std::int64_t propertyRowId = 0;
+		ASSERT_TRUE(store.WriteProperty(property.get(), grid.get(), options, propertyRowId)) << store.Error();
+		int valuesRowId = QueryInt("SELECT v.id FROM g3d_property_values v JOIN g3d_property_field f ON f.id = v.property_field_id WHERE f.property_id = " + std::to_string(propertyRowId) + ";");
+		EXPECT_EQ(QueryInt("SELECT chunked FROM g3d_property_values WHERE id = " + std::to_string(valuesRowId) + ";"), 1);
+		EXPECT_EQ(QueryInt("SELECT \"values\" IS NULL FROM g3d_property_values WHERE id = " + std::to_string(valuesRowId) + ";"), 1);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_property_values_chunk WHERE property_values_id = " + std::to_string(valuesRowId) + ";"), 2);
+		EXPECT_EQ(QueryInt("SELECT MIN(chunk_no) FROM g3d_property_values_chunk WHERE property_values_id = " + std::to_string(valuesRowId) + ";"), 0);
+		EXPECT_EQ(QueryInt("SELECT MAX(chunk_no) FROM g3d_property_values_chunk WHERE property_values_id = " + std::to_string(valuesRowId) + ";"), 1);
+		std::unique_ptr<geo3dml::ShapeProperty> restored(store.ReadProperty(propertyRowId, &factory_));
+		ASSERT_NE(restored, nullptr) << store.Error();
+		ASSERT_EQ(restored->GetValueCount(0), voxelCount);
+		EXPECT_DOUBLE_EQ(restored->DoubleValue(0, 0), 1.5);
+		EXPECT_DOUBLE_EQ(restored->DoubleValue(0, voxelCount / 2), 0.25);
+		EXPECT_DOUBLE_EQ(restored->DoubleValue(0, voxelCount - 1), -9999.25);
+		ASSERT_TRUE(container_.Connection().Execute("DELETE FROM g3d_property WHERE id = " + std::to_string(propertyRowId) + ";"));
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_property_field;"), 0);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_property_values;"), 0);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_property_values_chunk;"), 0);
 	}
 }

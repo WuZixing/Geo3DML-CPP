@@ -41,14 +41,14 @@ namespace g3dsqlite {
 		/// @brief 刷新gpkg_contents的二维包络与last_change。空外包盒时包络列置NULL。
 		bool UpdateBounds(const std::string& tableName, const geo3dml::Box3D& bounds);
 
-		/// @brief 自g3d_field_meta读回字段定义（按登记顺序）。
+		/// @brief 读回字段定义（g3d_field_meta连接gpkg_data_columns，按登记顺序）。
 		bool ReadFieldDefinitions(const std::string& tableName, std::vector<geo3dml::Field>& fields);
 
 		bool IsOK() const;
 		std::string Error() const;
 
 		/// @brief 生成物理要素表名：fc_<净化后的要素类名>_<要素类注册行主键>。
-		/// 净化规则：仅保留[A-Za-z0-9_]，其余字符替换为_；首字符为数字时前置t；总长截断至64字符。
+		/// 净化规则：仅保留[A-Za-z0-9_]，其余字符替换为_；总长截断至64字符。
 		static std::string SanitizeFeatureClassTableName(const std::string& featureClassName, std::int64_t featureClassRowId);
 		/// @brief 属性列名：f_<Field.Name>，Field.Name原样保留。
 		static std::string FieldColumnName(const std::string& fieldName);

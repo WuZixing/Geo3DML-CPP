@@ -28,7 +28,7 @@ namespace {
 			<< "  --no-index                      不建立空间索引\n"
 			<< "  --no-embed-textures             不内嵌纹理图片\n"
 			<< "  --preview                       为TIN/MultiTIN写降级预览几何\n"
-			<< "  --chunk-threshold-mb <N>        几何BLOB分块阈值（缺省32）\n";
+			<< "  --chunk-threshold-mb <N>        属性值BLOB分块阈值（缺省32）\n";
 	}
 
 	g3dxml::SchemaVersion DetectSchemaVersionFromXML(const std::string& xmlFilePath) {

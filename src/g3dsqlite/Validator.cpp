@@ -424,17 +424,46 @@ namespace g3dsqlite {
 			}
 			int expectedCount = elementCount.OfTarget(target);
 			SQLiteStatement valuesStatement;
-			if (!container_.Connection().Prepare("SELECT field_index, value_count FROM g3d_property_values WHERE property_id = ?;", valuesStatement)
+			if (!container_.Connection().Prepare(
+				"SELECT f.field_index, v.value_count, v.id, v.chunked, v.\"values\" IS NULL"
+				" FROM g3d_property_values v JOIN g3d_property_field f ON f.id = v.property_field_id"
+				" WHERE f.property_id = ? ORDER BY f.field_index;", valuesStatement)
 				|| !valuesStatement.BindInt64(1, propertyRowId)) {
 				AddIssue("属性场", "查询属性值失败");
 				return false;
 			}
 			StepResult valuesStep = valuesStatement.Step();
 			while (valuesStep == StepResult::Row) {
+				int fieldIndex = valuesStatement.ColumnInt(0);
 				int valueCount = valuesStatement.ColumnInt(1);
+				std::int64_t valuesRowId = valuesStatement.ColumnInt64(2);
+				bool chunked = valuesStatement.ColumnInt(3) != 0;
+				bool valuesNull = valuesStatement.ColumnInt(4) != 0;
+				std::string fieldLocation = propertyId + "字段" + std::to_string(fieldIndex);
 				if (valueCount != expectedCount) {
-					AddIssue("属性场", propertyId + "字段" + std::to_string(valuesStatement.ColumnInt(0))
-						+ "的value_count（" + std::to_string(valueCount) + "）与几何元素数（" + std::to_string(expectedCount) + "）不一致");
+					AddIssue("属性场", fieldLocation + "的value_count（" + std::to_string(valueCount) + "）与几何元素数（" + std::to_string(expectedCount) + "）不一致");
+				}
+				if (chunked) {
+					if (!valuesNull) {
+						AddIssue("属性场", fieldLocation + "的chunked=1但values非NULL");
+					}
+					SQLiteStatement chunkStatement;
+					int chunkCount = 0;
+					int minChunkNo = 0;
+					int maxChunkNo = 0;
+					if (!container_.Connection().Prepare("SELECT COUNT(*), MIN(chunk_no), MAX(chunk_no) FROM g3d_property_values_chunk WHERE property_values_id = ?;", chunkStatement)
+						|| !chunkStatement.BindInt64(1, valuesRowId) || chunkStatement.Step() != StepResult::Row) {
+						AddIssue("属性场", "查询属性值分块失败");
+						return false;
+					}
+					chunkCount = chunkStatement.ColumnInt(0);
+					minChunkNo = chunkStatement.IsColumnNull(1) ? -1 : chunkStatement.ColumnInt(1);
+					maxChunkNo = chunkStatement.IsColumnNull(2) ? -1 : chunkStatement.ColumnInt(2);
+					if (chunkCount == 0 || minChunkNo != 0 || maxChunkNo != chunkCount - 1) {
+						AddIssue("属性场", fieldLocation + "的chunked=1但分块行缺失或chunk_no未自0连续");
+					}
+				} else if (valuesNull) {
+					AddIssue("属性场", fieldLocation + "的chunked=0但values为NULL");
 				}
 				valuesStep = valuesStatement.Step();
 			}
@@ -523,7 +552,7 @@ namespace g3dsqlite {
 		}
 		ShapeStore shapes(container_);
 		SQLiteStatement shapeStatement;
-		if (!container_.Connection().Prepare("SELECT id, g3d_id, kind, shape, chunked FROM g3d_shape;", shapeStatement)) {
+		if (!container_.Connection().Prepare("SELECT id, g3d_id, kind, shape FROM g3d_shape;", shapeStatement)) {
 			AddIssue("几何", "无法查询g3d_shape");
 			return false;
 		}
@@ -533,9 +562,8 @@ namespace g3dsqlite {
 			std::string shapeId = shapeStatement.ColumnText(1);
 			std::string kind = shapeStatement.ColumnText(2);
 			bool hasBlob = !shapeStatement.IsColumnNull(3);
-			bool chunked = shapeStatement.ColumnInt(4) != 0;
 			if (IsCoreKind(kind) || kind == "RectifiedGrid") {
-				if (hasBlob || chunked) {
+				if (hasBlob) {
 					AddIssue("几何", shapeId + "为" + kind + "，不应有WKB载荷");
 				}
 				shapeStep = shapeStatement.Step();

@@ -130,12 +130,22 @@ namespace {
 
 	TEST_F(ValidatorTest, WrongValueCountFails) {
 		WriteValidProject();
-		ASSERT_TRUE(Tamper("UPDATE g3d_property_values SET value_count = 2 WHERE property_id = (SELECT id FROM g3d_property WHERE g3d_id = 'prop-validate');"));
+		ASSERT_TRUE(Tamper("UPDATE g3d_property_values SET value_count = 2 WHERE property_field_id IN (SELECT id FROM g3d_property_field WHERE property_id = (SELECT id FROM g3d_property WHERE g3d_id = 'prop-validate'));"));
 		g3dsqlite::Container container;
 		ASSERT_TRUE(container.Open(filePath_, true)) << container.Error();
 		g3dsqlite::Validator validator(container);
 		EXPECT_FALSE(validator.Validate());
 		EXPECT_NE(validator.Error().find("value_count"), std::string::npos);
+	}
+
+	TEST_F(ValidatorTest, InconsistentChunkFlagFails) {
+		WriteValidProject();
+		ASSERT_TRUE(Tamper("UPDATE g3d_property_values SET chunked = 1 WHERE property_field_id IN (SELECT id FROM g3d_property_field WHERE property_id = (SELECT id FROM g3d_property WHERE g3d_id = 'prop-validate'));"));
+		g3dsqlite::Container container;
+		ASSERT_TRUE(container.Open(filePath_, true)) << container.Error();
+		g3dsqlite::Validator validator(container);
+		EXPECT_FALSE(validator.Validate());
+		EXPECT_NE(validator.Error().find("chunked"), std::string::npos);
 	}
 
 	TEST_F(ValidatorTest, DuplicateFeatureIdAcrossTablesFails) {

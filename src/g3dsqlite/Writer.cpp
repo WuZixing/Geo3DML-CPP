@@ -173,7 +173,9 @@ namespace g3dsqlite {
 			featureTableNames.push_back(tableName);
 			ShapeWriteOptions shapeOptions;
 			shapeOptions.compressBlobs = options.compressBlobs;
-			shapeOptions.chunkThresholdMB = options.chunkThresholdMB;
+			PropertyWriteOptions propertyOptions;
+			propertyOptions.compressBlobs = options.compressBlobs;
+			propertyOptions.chunkThresholdMB = options.chunkThresholdMB;
 			int featureCount = featureClass.GetFeatureCount();
 			for (int i = 0; i < featureCount; ++i) {
 				geo3dml::Feature* feature = featureClass.GetFeatureAt(i);
@@ -210,7 +212,7 @@ namespace g3dsqlite {
 					geo3dml::ShapeProperty* property = geometry->GetProperty(target);
 					if (property != nullptr) {
 						std::int64_t propertyRowId = 0;
-						if (!properties.WriteProperty(property, geometry, shapeOptions, propertyRowId)) {
+						if (!properties.WriteProperty(property, geometry, propertyOptions, propertyRowId)) {
 							return false;
 						}
 					}

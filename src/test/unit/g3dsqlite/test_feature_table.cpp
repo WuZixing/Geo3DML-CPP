@@ -110,6 +110,7 @@ namespace {
 		EXPECT_EQ(QueryText("SELECT title FROM gpkg_data_columns WHERE table_name = '" + tableName + "' AND column_name = 'f_name';"), "名称");
 		EXPECT_EQ(QueryText("SELECT description FROM gpkg_data_columns WHERE table_name = '" + tableName + "' AND column_name = 'f_name';"), "要素名称");
 		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM g3d_field_meta WHERE table_name = '" + tableName + "';"), 6);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM pragma_table_info('g3d_field_meta');"), 7);
 		EXPECT_EQ(QueryText("SELECT value_type FROM g3d_field_meta WHERE table_name = '" + tableName + "' AND column_name = 'f_depth';"), "Double");
 		EXPECT_EQ(QueryText("SELECT uom FROM g3d_field_meta WHERE table_name = '" + tableName + "' AND column_name = 'f_depth';"), "m");
 		EXPECT_EQ(QueryText("SELECT no_data_value FROM g3d_field_meta WHERE table_name = '" + tableName + "' AND column_name = 'f_depth';"), "-9999.25");
@@ -323,7 +324,7 @@ namespace {
 	TEST(FeatureTableManagerStaticTest, SanitizeFeatureClassTableName) {
 		EXPECT_EQ(g3dsqlite::FeatureTableManager::SanitizeFeatureClassTableName("Drill", 3), "fc_Drill_3");
 		EXPECT_EQ(g3dsqlite::FeatureTableManager::SanitizeFeatureClassTableName("钻孔", 1), std::string("fc_") + std::string(6, '_') + "_1");
-		EXPECT_EQ(g3dsqlite::FeatureTableManager::SanitizeFeatureClassTableName("123abc", 2), "fc_t123abc_2");
+		EXPECT_EQ(g3dsqlite::FeatureTableManager::SanitizeFeatureClassTableName("123abc", 2), "fc_123abc_2");
 		EXPECT_EQ(g3dsqlite::FeatureTableManager::SanitizeFeatureClassTableName("a-b.c", 5), "fc_a_b_c_5");
 		std::string longName(200, 'x');
 		std::string tableName = g3dsqlite::FeatureTableManager::SanitizeFeatureClassTableName(longName, 12345);

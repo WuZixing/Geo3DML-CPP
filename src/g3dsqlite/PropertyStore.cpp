@@ -3,6 +3,8 @@
 #include "GeometryElementCount.h"
 #include "PropertyValueCodec.h"
 
+#include <algorithm>
+
 namespace g3dsqlite {
 
 	namespace {
@@ -35,15 +37,23 @@ CREATE TABLE IF NOT EXISTS g3d_property_field (
 );
 CREATE TABLE IF NOT EXISTS g3d_property_values (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  property_id INTEGER NOT NULL REFERENCES g3d_property(id) ON DELETE CASCADE,
-  field_index INTEGER NOT NULL,
+  property_field_id INTEGER NOT NULL UNIQUE REFERENCES g3d_property_field(id) ON DELETE CASCADE,
   value_count INTEGER NOT NULL,
   encoding TEXT NOT NULL CHECK (encoding IN ('f64','i32','u8','text')),
   compressed INTEGER NOT NULL DEFAULT 0,
-  "values" BLOB NOT NULL,
-  UNIQUE(property_id, field_index)
+  chunked INTEGER NOT NULL DEFAULT 0,
+  "values" BLOB
+);
+CREATE TABLE IF NOT EXISTS g3d_property_values_chunk (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  property_values_id INTEGER NOT NULL REFERENCES g3d_property_values(id) ON DELETE CASCADE,
+  chunk_no INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  UNIQUE(property_values_id, chunk_no)
 );
 )SQL";
+
+		constexpr int ChunkSizeBytes = 16 * 1024 * 1024;
 
 		bool BindTextOrNull(SQLiteStatement& statement, int index, const std::string& value) {
 			return value.empty() ? statement.BindNull(index) : statement.BindText(index, value);
@@ -95,7 +105,7 @@ CREATE TABLE IF NOT EXISTS g3d_property_values (
 			SetStatus(false, "创建属性场表失败：" + container_.Connection().Error());
 			return false;
 		}
-		const char* propertyTables[] = { "g3d_property", "g3d_property_field", "g3d_property_values" };
+		const char* propertyTables[] = { "g3d_property", "g3d_property_field", "g3d_property_values", "g3d_property_values_chunk" };
 		for (const char* tableName : propertyTables) {
 			if (!container_.IsExtensionRegistered(tableName, "", Container::ExtensionName)) {
 				if (!container_.RegisterExtension(tableName, "", Container::ExtensionName, "read-write", Container::ExtensionDefinitionURI)) {
@@ -151,7 +161,7 @@ CREATE TABLE IF NOT EXISTS g3d_property_values (
 	}
 
 	bool PropertyStore::WriteProperty(const geo3dml::ShapeProperty* property, const geo3dml::Geometry* targetGeometry,
-		const ShapeWriteOptions& options, std::int64_t& propertyRowId) {
+		const PropertyWriteOptions& options, std::int64_t& propertyRowId) {
 		SetStatus(true);
 		if (!EnsureSchema()) {
 			return false;
@@ -225,6 +235,7 @@ CREATE TABLE IF NOT EXISTS g3d_property_values (
 				SetStatus(false, "写入g3d_property_field失败：" + fieldStatement.Error());
 				return false;
 			}
+			std::int64_t fieldRowId = container_.Connection().LastInsertRowId();
 			std::string encoding;
 			std::string blob;
 			if (!EncodeFieldValues(property, i, field, expectedCount, encoding, blob)) {
@@ -240,21 +251,72 @@ CREATE TABLE IF NOT EXISTS g3d_property_values (
 				blob.swap(compressedBlob);
 				compressed = true;
 			}
+			int thresholdMB = std::max(1, options.chunkThresholdMB);
+			bool chunked = static_cast<std::int64_t>(blob.size()) > static_cast<std::int64_t>(thresholdMB) * 1024 * 1024;
 			SQLiteStatement valuesStatement;
-			if (!container_.Connection().Prepare("INSERT INTO g3d_property_values (property_id, field_index, value_count, encoding, compressed, \"values\") VALUES (?, ?, ?, ?, ?, ?);", valuesStatement)) {
+			if (!container_.Connection().Prepare("INSERT INTO g3d_property_values (property_field_id, value_count, encoding, compressed, chunked, \"values\") VALUES (?, ?, ?, ?, ?, ?);", valuesStatement)) {
 				SetStatus(false, "预编译g3d_property_values插入语句失败：" + container_.Connection().Error());
 				return false;
 			}
-			bound = valuesStatement.BindInt64(1, propertyRowId)
-				&& valuesStatement.BindInt(2, i)
-				&& valuesStatement.BindInt(3, expectedCount)
-				&& valuesStatement.BindText(4, encoding)
-				&& valuesStatement.BindInt(5, compressed ? 1 : 0)
-				&& valuesStatement.BindBlob(6, blob.data(), static_cast<int>(blob.size()));
+			bound = valuesStatement.BindInt64(1, fieldRowId)
+				&& valuesStatement.BindInt(2, expectedCount)
+				&& valuesStatement.BindText(3, encoding)
+				&& valuesStatement.BindInt(4, compressed ? 1 : 0)
+				&& valuesStatement.BindInt(5, chunked ? 1 : 0)
+				&& (chunked ? valuesStatement.BindNull(6) : valuesStatement.BindBlob(6, blob.data(), static_cast<int>(blob.size())));
 			if (!bound || valuesStatement.Step() != StepResult::Done) {
 				SetStatus(false, "写入g3d_property_values失败：" + valuesStatement.Error());
 				return false;
 			}
+			if (chunked && !WriteValueChunks(container_.Connection().LastInsertRowId(), blob)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool PropertyStore::WriteValueChunks(std::int64_t valuesRowId, const std::string& blob) {
+		SQLiteStatement chunkStatement;
+		if (!container_.Connection().Prepare("INSERT INTO g3d_property_values_chunk (property_values_id, chunk_no, data) VALUES (?, ?, ?);", chunkStatement)) {
+			SetStatus(false, "预编译g3d_property_values_chunk插入语句失败：" + container_.Connection().Error());
+			return false;
+		}
+		int chunkNo = 0;
+		for (size_t offset = 0; offset < blob.size(); offset += ChunkSizeBytes) {
+			int chunkSize = static_cast<int>(std::min<size_t>(ChunkSizeBytes, blob.size() - offset));
+			if (!chunkStatement.Reset()
+				|| !chunkStatement.BindInt64(1, valuesRowId) || !chunkStatement.BindInt(2, chunkNo)
+				|| !chunkStatement.BindBlob(3, blob.data() + offset, chunkSize)
+				|| chunkStatement.Step() != StepResult::Done) {
+				SetStatus(false, "写入属性值分块失败：" + chunkStatement.Error());
+				return false;
+			}
+			++chunkNo;
+		}
+		return true;
+	}
+
+	bool PropertyStore::ReadValueChunks(std::int64_t valuesRowId, std::string& blob) {
+		blob.clear();
+		SQLiteStatement chunkStatement;
+		if (!container_.Connection().Prepare("SELECT data FROM g3d_property_values_chunk WHERE property_values_id = ? ORDER BY chunk_no;", chunkStatement)) {
+			SetStatus(false, "预编译属性值分块查询失败：" + container_.Connection().Error());
+			return false;
+		}
+		if (!chunkStatement.BindInt64(1, valuesRowId)) {
+			SetStatus(false, "绑定属性值分块查询参数失败：" + chunkStatement.Error());
+			return false;
+		}
+		StepResult chunkStep = chunkStatement.Step();
+		while (chunkStep == StepResult::Row) {
+			int size = 0;
+			const void* data = chunkStatement.ColumnBlob(0, size);
+			blob.append(static_cast<const char*>(data), static_cast<size_t>(size));
+			chunkStep = chunkStatement.Step();
+		}
+		if (chunkStep != StepResult::Done) {
+			SetStatus(false, "读取属性值分块失败：" + chunkStatement.Error());
+			return false;
 		}
 		return true;
 	}
@@ -411,7 +473,10 @@ CREATE TABLE IF NOT EXISTS g3d_property_values (
 			return false;
 		}
 		SQLiteStatement statement;
-		if (!container_.Connection().Prepare("SELECT field_index, value_count, encoding, compressed, \"values\" FROM g3d_property_values WHERE property_id = ? ORDER BY field_index;", statement)) {
+		if (!container_.Connection().Prepare(
+			"SELECT f.field_index, v.value_count, v.encoding, v.compressed, v.chunked, v.\"values\", v.id"
+			" FROM g3d_property_values v JOIN g3d_property_field f ON f.id = v.property_field_id"
+			" WHERE f.property_id = ? ORDER BY f.field_index;", statement)) {
 			SetStatus(false, "预编译属性值查询失败：" + container_.Connection().Error());
 			return false;
 		}
@@ -425,8 +490,19 @@ CREATE TABLE IF NOT EXISTS g3d_property_values (
 			int valueCount = statement.ColumnInt(1);
 			std::string encoding = statement.ColumnText(2);
 			bool compressed = statement.ColumnInt(3) != 0;
-			int size = 0;
-			const void* data = statement.ColumnBlob(4, size);
+			bool chunked = statement.ColumnInt(4) != 0;
+			std::string blob;
+			if (chunked) {
+				if (!ReadValueChunks(statement.ColumnInt64(6), blob)) {
+					return false;
+				}
+			} else if (!statement.IsColumnNull(5)) {
+				int size = 0;
+				const void* data = statement.ColumnBlob(5, size);
+				blob.assign(static_cast<const char*>(data), static_cast<size_t>(size));
+			}
+			const void* data = blob.data();
+			int size = static_cast<int>(blob.size());
 			std::string raw;
 			if (compressed) {
 				if (!BlobCompression::Decompress(data, size, raw)) {

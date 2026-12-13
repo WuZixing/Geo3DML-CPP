@@ -13,7 +13,6 @@ namespace g3dsqlite {
 	/// @brief 几何BLOB写入选项（容器级包装）。
 	struct ShapeWriteOptions {
 		bool compressBlobs = true;	///< 对WKB字节流启用zlib压缩。
-		int chunkThresholdMB = 32;	///< 编码后（如启用压缩则为压缩后）BLOB超过该阈值时分块存储。
 	};
 
 	/// @brief g3d_shape行记录（几何注册信息）。
@@ -26,18 +25,17 @@ namespace g3dsqlite {
 		int srsId = 0;
 		std::string params;
 		bool compressed = false;
-		bool chunked = false;
 		geo3dml::Box3D bounds;
 	};
 
-	/// @brief 几何注册表（g3d_shape/g3d_shape_chunk）读写。
-	/// 所有几何对象（含核心类型）均登记一行；核心类型行shape为NULL，扩展类型行存Geo3DML标准WKB字节流。
-	/// 压缩与分块为容器级包装，见 doc/geo3dml-3d-extension.md 第6.8、7.5节。
+	/// @brief 几何注册表（g3d_shape）读写。
+	/// 所有几何对象（含核心类型）均登记一行；核心类型行shape为NULL，扩展类型行存Geo3DML标准WKB字节流（整段单一BLOB）。
+	/// 压缩为容器级包装，见 doc/geo3dml-3d-extension.md 第6.8、7.5节。
 	class ShapeStore {
 	public:
 		explicit ShapeStore(Container& container);
 
-		/// @brief 创建g3d_shape与g3d_shape_chunk表并登记geo3dml_3d扩展。可重复调用。
+		/// @brief 创建g3d_shape表并登记geo3dml_3d扩展。可重复调用。
 		bool EnsureSchema();
 
 		/// @brief 合成路径：自SDK几何对象注册并写入几何。
@@ -52,7 +50,7 @@ namespace g3dsqlite {
 			const geo3dml::Box3D& bounds, const std::string& featureTable, std::int64_t featureFid,
 			int srsId, const ShapeWriteOptions& options, std::int64_t& shapeRowId);
 
-		/// @brief 读取几何WKB字节流（分块拼接、按compressed解压）。核心类型行返回空字节流。
+		/// @brief 读取几何WKB字节流（按compressed解压）。核心类型行返回空字节流。
 		bool ReadShapeBytes(std::int64_t shapeRowId, std::string& wkbBytes);
 		/// @brief 按要素表与fid查询几何注册行。不存在时返回true且record.rowId为0。
 		bool FindShapeByFeature(const std::string& featureTable, std::int64_t featureFid, ShapeRecord& record);

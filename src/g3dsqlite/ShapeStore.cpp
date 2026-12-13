@@ -6,7 +6,6 @@
 #include <geo3dml/Annotation.h>
 #include <geo3dml/ObjectFactory.h>
 #include <geo3dml/RectifiedGrid.h>
-#include <algorithm>
 
 namespace g3dsqlite {
 
@@ -23,23 +22,13 @@ CREATE TABLE IF NOT EXISTS g3d_shape (
   params TEXT,
   shape BLOB,
   compressed INTEGER NOT NULL DEFAULT 0,
-  chunked INTEGER NOT NULL DEFAULT 0,
   min_x DOUBLE, min_y DOUBLE, min_z DOUBLE,
   max_x DOUBLE, max_y DOUBLE, max_z DOUBLE,
   UNIQUE(feature_table, feature_fid)
 );
-CREATE TABLE IF NOT EXISTS g3d_shape_chunk (
-  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  shape_id INTEGER NOT NULL REFERENCES g3d_shape(id) ON DELETE CASCADE,
-  chunk_no INTEGER NOT NULL,
-  data BLOB NOT NULL,
-  UNIQUE(shape_id, chunk_no)
-);
 )SQL";
 
-		constexpr int ChunkSizeBytes = 16 * 1024 * 1024;
-
-		const char* const RecordColumns = "id, g3d_id, feature_table, feature_fid, kind, srs_id, params, compressed, chunked, min_x, min_y, min_z, max_x, max_y, max_z";
+		const char* const RecordColumns = "id, g3d_id, feature_table, feature_fid, kind, srs_id, params, compressed, min_x, min_y, min_z, max_x, max_y, max_z";
 
 		bool BindBounds(SQLiteStatement& statement, int startIndex, const geo3dml::Box3D& bounds) {
 			if (bounds.IsEmpty()) {
@@ -61,13 +50,10 @@ CREATE TABLE IF NOT EXISTS g3d_shape_chunk (
 			SetStatus(false, "创建几何注册表失败：" + container_.Connection().Error());
 			return false;
 		}
-		const char* shapeTables[] = { "g3d_shape", "g3d_shape_chunk" };
-		for (const char* tableName : shapeTables) {
-			if (!container_.IsExtensionRegistered(tableName, "", Container::ExtensionName)) {
-				if (!container_.RegisterExtension(tableName, "", Container::ExtensionName, "read-write", Container::ExtensionDefinitionURI)) {
-					SetStatus(false, "登记几何注册表扩展失败：" + container_.Error());
-					return false;
-				}
+		if (!container_.IsExtensionRegistered("g3d_shape", "", Container::ExtensionName)) {
+			if (!container_.RegisterExtension("g3d_shape", "", Container::ExtensionName, "read-write", Container::ExtensionDefinitionURI)) {
+				SetStatus(false, "登记几何注册表扩展失败：" + container_.Error());
+				return false;
 			}
 		}
 		return true;
@@ -145,10 +131,8 @@ CREATE TABLE IF NOT EXISTS g3d_shape_chunk (
 			stored.swap(compressedBytes);
 			compressed = true;
 		}
-		int thresholdMB = std::max(1, options.chunkThresholdMB);
-		bool chunked = static_cast<std::int64_t>(stored.size()) > static_cast<std::int64_t>(thresholdMB) * 1024 * 1024;
 		SQLiteStatement statement;
-		if (!container_.Connection().Prepare("INSERT INTO g3d_shape (g3d_id, feature_table, feature_fid, kind, srs_id, params, shape, compressed, chunked, min_x, min_y, min_z, max_x, max_y, max_z) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", statement)) {
+		if (!container_.Connection().Prepare("INSERT INTO g3d_shape (g3d_id, feature_table, feature_fid, kind, srs_id, params, shape, compressed, min_x, min_y, min_z, max_x, max_y, max_z) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", statement)) {
 			SetStatus(false, "预编译g3d_shape插入语句失败：" + container_.Connection().Error());
 			return false;
 		}
@@ -158,34 +142,14 @@ CREATE TABLE IF NOT EXISTS g3d_shape_chunk (
 			&& statement.BindText(4, kind)
 			&& statement.BindInt(5, srsId)
 			&& (params.empty() ? statement.BindNull(6) : statement.BindText(6, params))
-			&& (chunked || stored.empty() ? statement.BindNull(7) : statement.BindBlob(7, stored.data(), static_cast<int>(stored.size())))
+			&& (stored.empty() ? statement.BindNull(7) : statement.BindBlob(7, stored.data(), static_cast<int>(stored.size())))
 			&& statement.BindInt(8, compressed ? 1 : 0)
-			&& statement.BindInt(9, chunked ? 1 : 0)
-			&& BindBounds(statement, 10, bounds);
+			&& BindBounds(statement, 9, bounds);
 		if (!bound || statement.Step() != StepResult::Done) {
 			SetStatus(false, "写入g3d_shape失败：" + statement.Error());
 			return false;
 		}
 		shapeRowId = container_.Connection().LastInsertRowId();
-		if (chunked) {
-			SQLiteStatement chunkStatement;
-			if (!container_.Connection().Prepare("INSERT INTO g3d_shape_chunk (shape_id, chunk_no, data) VALUES (?, ?, ?);", chunkStatement)) {
-				SetStatus(false, "预编译g3d_shape_chunk插入语句失败：" + container_.Connection().Error());
-				return false;
-			}
-			int chunkNo = 0;
-			for (size_t offset = 0; offset < stored.size(); offset += ChunkSizeBytes) {
-				int chunkSize = static_cast<int>(std::min<size_t>(ChunkSizeBytes, stored.size() - offset));
-				if (!chunkStatement.Reset()
-					|| !chunkStatement.BindInt64(1, shapeRowId) || !chunkStatement.BindInt(2, chunkNo)
-					|| !chunkStatement.BindBlob(3, stored.data() + offset, chunkSize)
-					|| chunkStatement.Step() != StepResult::Done) {
-					SetStatus(false, "写入几何分块失败：" + chunkStatement.Error());
-					return false;
-				}
-				++chunkNo;
-			}
-		}
 		return true;
 	}
 
@@ -193,7 +157,7 @@ CREATE TABLE IF NOT EXISTS g3d_shape_chunk (
 		SetStatus(true);
 		wkbBytes.clear();
 		SQLiteStatement statement;
-		if (!container_.Connection().Prepare("SELECT shape, compressed, chunked FROM g3d_shape WHERE id = ?;", statement)) {
+		if (!container_.Connection().Prepare("SELECT shape, compressed FROM g3d_shape WHERE id = ?;", statement)) {
 			SetStatus(false, "预编译几何BLOB查询失败：" + container_.Connection().Error());
 			return false;
 		}
@@ -211,34 +175,10 @@ CREATE TABLE IF NOT EXISTS g3d_shape_chunk (
 			return false;
 		}
 		bool compressed = statement.ColumnInt(1) != 0;
-		bool chunked = statement.ColumnInt(2) != 0;
-		if (!chunked) {
-			if (!statement.IsColumnNull(0)) {
-				int size = 0;
-				const void* data = statement.ColumnBlob(0, size);
-				wkbBytes.assign(static_cast<const char*>(data), static_cast<size_t>(size));
-			}
-		} else {
-			SQLiteStatement chunkStatement;
-			if (!container_.Connection().Prepare("SELECT data FROM g3d_shape_chunk WHERE shape_id = ? ORDER BY chunk_no;", chunkStatement)) {
-				SetStatus(false, "预编译几何分块查询失败：" + container_.Connection().Error());
-				return false;
-			}
-			if (!chunkStatement.BindInt64(1, shapeRowId)) {
-				SetStatus(false, "绑定几何分块查询参数失败：" + chunkStatement.Error());
-				return false;
-			}
-			StepResult chunkStep = chunkStatement.Step();
-			while (chunkStep == StepResult::Row) {
-				int size = 0;
-				const void* data = chunkStatement.ColumnBlob(0, size);
-				wkbBytes.append(static_cast<const char*>(data), static_cast<size_t>(size));
-				chunkStep = chunkStatement.Step();
-			}
-			if (chunkStep != StepResult::Done) {
-				SetStatus(false, "读取几何分块失败：" + chunkStatement.Error());
-				return false;
-			}
+		if (!statement.IsColumnNull(0)) {
+			int size = 0;
+			const void* data = statement.ColumnBlob(0, size);
+			wkbBytes.assign(static_cast<const char*>(data), static_cast<size_t>(size));
 		}
 		if (compressed) {
 			std::string raw;
@@ -260,13 +200,12 @@ CREATE TABLE IF NOT EXISTS g3d_shape_chunk (
 		record.srsId = statement.IsColumnNull(5) ? 0 : statement.ColumnInt(5);
 		record.params = statement.IsColumnNull(6) ? std::string() : statement.ColumnText(6);
 		record.compressed = statement.ColumnInt(7) != 0;
-		record.chunked = statement.ColumnInt(8) != 0;
-		if (statement.IsColumnNull(9) || statement.IsColumnNull(12)) {
+		if (statement.IsColumnNull(8) || statement.IsColumnNull(11)) {
 			record.bounds = geo3dml::Box3D();
 		} else {
 			record.bounds = geo3dml::Box3D(
-				geo3dml::Point3D(statement.ColumnDouble(9), statement.ColumnDouble(10), statement.ColumnDouble(11)),
-				geo3dml::Point3D(statement.ColumnDouble(12), statement.ColumnDouble(13), statement.ColumnDouble(14)));
+				geo3dml::Point3D(statement.ColumnDouble(8), statement.ColumnDouble(9), statement.ColumnDouble(10)),
+				geo3dml::Point3D(statement.ColumnDouble(11), statement.ColumnDouble(12), statement.ColumnDouble(13)));
 		}
 		return true;
 	}

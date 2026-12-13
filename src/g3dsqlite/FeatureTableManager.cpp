@@ -37,13 +37,10 @@ CREATE TABLE IF NOT EXISTS g3d_field_meta (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
   table_name TEXT NOT NULL,
   column_name TEXT NOT NULL,
-  field_name TEXT NOT NULL,
   value_type TEXT NOT NULL
     CHECK (value_type IN ('Text','Integer','Double','Boolean','Category','Object')),
-  label TEXT,
   uom TEXT,
   definition TEXT,
-  description TEXT,
   no_data_value TEXT,
   UNIQUE(table_name, column_name)
 );
@@ -132,9 +129,6 @@ CREATE TABLE IF NOT EXISTS g3d_field_meta (
 			} else {
 				sanitized.push_back('_');
 			}
-		}
-		if (!sanitized.empty() && std::isdigit(static_cast<unsigned char>(sanitized[0]))) {
-			sanitized = "t" + sanitized;
 		}
 		std::string suffix = "_" + std::to_string(featureClassRowId);
 		const size_t maxLength = 64;
@@ -289,19 +283,16 @@ CREATE TABLE IF NOT EXISTS g3d_field_meta (
 			return false;
 		}
 		SQLiteStatement fieldMetaStatement;
-		if (!container_.Connection().Prepare("INSERT INTO g3d_field_meta (table_name, column_name, field_name, value_type, label, uom, definition, description, no_data_value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);", fieldMetaStatement)) {
+		if (!container_.Connection().Prepare("INSERT INTO g3d_field_meta (table_name, column_name, value_type, uom, definition, no_data_value) VALUES (?, ?, ?, ?, ?, ?);", fieldMetaStatement)) {
 			SetStatus(false, "预编译g3d_field_meta插入语句失败：" + container_.Connection().Error());
 			return false;
 		}
 		bound = fieldMetaStatement.BindText(1, tableName)
 			&& fieldMetaStatement.BindText(2, columnName)
-			&& fieldMetaStatement.BindText(3, field.Name())
-			&& fieldMetaStatement.BindText(4, geo3dml::Field::ValueTypeToName(field.DataType()))
-			&& BindTextOrNull(fieldMetaStatement, 5, field.Label())
-			&& BindTextOrNull(fieldMetaStatement, 6, field.Uom())
-			&& BindTextOrNull(fieldMetaStatement, 7, field.Definition())
-			&& BindTextOrNull(fieldMetaStatement, 8, field.Description())
-			&& BindTextOrNull(fieldMetaStatement, 9, field.NoDataValue());
+			&& fieldMetaStatement.BindText(3, geo3dml::Field::ValueTypeToName(field.DataType()))
+			&& BindTextOrNull(fieldMetaStatement, 4, field.Uom())
+			&& BindTextOrNull(fieldMetaStatement, 5, field.Definition())
+			&& BindTextOrNull(fieldMetaStatement, 6, field.NoDataValue());
 		if (!bound || fieldMetaStatement.Step() != StepResult::Done) {
 			SetStatus(false, "登记g3d_field_meta失败：" + fieldMetaStatement.Error());
 			return false;
@@ -431,7 +422,10 @@ CREATE TABLE IF NOT EXISTS g3d_field_meta (
 		SetStatus(true);
 		fields.clear();
 		SQLiteStatement statement;
-		if (!container_.Connection().Prepare("SELECT field_name, value_type, label, uom, definition, description, no_data_value FROM g3d_field_meta WHERE table_name = ? ORDER BY id;", statement)) {
+		if (!container_.Connection().Prepare(
+			"SELECT c.name, m.value_type, c.title, m.uom, m.definition, c.description, m.no_data_value"
+			" FROM g3d_field_meta m JOIN gpkg_data_columns c ON c.table_name = m.table_name AND c.column_name = m.column_name"
+			" WHERE m.table_name = ? ORDER BY m.id;", statement)) {
 			SetStatus(false, "预编译字段定义查询失败：" + container_.Connection().Error());
 			return false;
 		}

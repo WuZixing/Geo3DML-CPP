@@ -11,7 +11,7 @@ namespace g3dsqlite {
 	/// @brief GeoPackage写入选项。
 	struct WriteOptions {
 		bool compressBlobs = true;		///< 几何与属性值BLOB启用zlib压缩。
-		int chunkThresholdMB = 32;		///< 几何BLOB分块阈值（MB）。
+		int chunkThresholdMB = 32;		///< 属性值BLOB分块阈值（MB）。
 		bool buildSpatialIndex = true;	///< 建立RTree索引（要素二维与几何三维）。
 		bool embedTextures = true;		///< 内嵌纹理图片并改写URI为gpkg-texture scheme。
 		bool previewGeometry = false;	///< 为TIN/MultiTIN写降级预览几何（MULTIPOLYGON Z）到要素表geom列。
