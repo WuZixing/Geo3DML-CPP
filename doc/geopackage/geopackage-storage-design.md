@@ -1,6 +1,6 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.14.1
+版本：v0.14.2
 日期：2026-12-13
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
@@ -132,20 +132,19 @@ definition列取值：标准扩展用各自规范URL，优先使用1.4版永久�
 | 17 | g3d_map | 自定义 | 三维地质图 | 否 |
 | 18 | g3d_layer | 自定义 | 图层 | 否 |
 | 19 | g3d_shape | 自定义 | 几何注册与扩展几何BLOB | 否 |
-| 20 | g3d_shape_chunk | 自定义 | 大几何BLOB分块 | 否 |
-| 21 | g3d_field_meta | 自定义 | 字段扩展语义（Uom/NoData等） | 否 |
-| 22 | g3d_property | 自定义 | 属性场 | 否 |
-| 23 | g3d_property_field | 自定义 | 属性场字段定义 | 否 |
-| 24 | g3d_property_values | 自定义 | 属性场值（列式BLOB） | 否 |
-| 25 | g3d_feature_relation | 自定义 | 要素关系 | 否 |
-| 26 | g3d_relation_target | 自定义 | 关系目标要素 | 否 |
-| 27 | g3d_style | 自定义 | 样式（XML片段BLOB） | 是，attributes |
-| 28 | g3d_layer_style | 自定义 | 图层-样式绑定 | 否 |
-| 29 | g3d_texture | 自定义（RTE媒体表） | 纹理图像与图例符号 | 是，attributes |
-| 30 | g3d_scene_style | 自定义 | 场景样式 | 否 |
-| 31 | g3d_light | 自定义 | 光源 | 否 |
-| 32 | rtree_<要素表>_geom | 标准索引 | 要素二维空间索引 | 否 |
-| 33 | rtree_g3d_shape_bbox | 自定义索引 | 几何三维空间索引 | 否 |
+| 20 | g3d_field_meta | 自定义 | 字段扩展语义（Uom/NoData等） | 否 |
+| 21 | g3d_property | 自定义 | 属性场 | 否 |
+| 22 | g3d_property_field | 自定义 | 属性场字段定义 | 否 |
+| 23 | g3d_property_values | 自定义 | 属性场值（列式BLOB） | 否 |
+| 24 | g3d_feature_relation | 自定义 | 要素关系 | 否 |
+| 25 | g3d_relation_target | 自定义 | 关系目标要素 | 否 |
+| 26 | g3d_style | 自定义 | 样式（XML片段BLOB） | 是，attributes |
+| 27 | g3d_layer_style | 自定义 | 图层-样式绑定 | 否 |
+| 28 | g3d_texture | 自定义（RTE媒体表） | 纹理图像与图例符号 | 是，attributes |
+| 29 | g3d_scene_style | 自定义 | 场景样式 | 否 |
+| 30 | g3d_light | 自定义 | 光源 | 否 |
+| 31 | rtree_<要素表>_geom | 标准索引 | 要素二维空间索引 | 否 |
+| 32 | rtree_g3d_shape_bbox | 自定义索引 | 几何三维空间索引 | 否 |
 
 说明：g3d_style与g3d_texture因参与RTE关系，按RTE Requirement 5/6必须登记gpkg_contents（data_type='attributes'）；g3d_model因模型元数据对其做row级引用，按Metadata扩展Requirement 97必须登记gpkg_contents（data_type='attributes'）；其余g3d_*表属扩展内部表，不登记，避免在GIS软件图层列表中产生噪声。
 
@@ -480,11 +479,11 @@ CREATE TABLE g3d_field_meta (
 |---|---|---|---|
 | 1 | Point、LineString、MultiPoint、MultiLineString | 要素表geom列 | Standard GeoPackage Binary（GP头+WKB XYZ） |
 | 2 | Annotation | 要素表geom列（MULTIPOINT Z）+ g3d_shape.params（标注文本） | 同上 |
-| 3 | TIN、MultiTIN、CornerPointGrid、CuboidVolume、TetrahedronVolume、TriangularPrismVolume、TruncatedRegularGrid、RectifiedGrid | g3d_shape.shape（或分块表） | Geo3DML标准WKB扩展格式（见8.4）；RectifiedGrid仅params |
+| 3 | TIN、MultiTIN、CornerPointGrid、CuboidVolume、TetrahedronVolume、TriangularPrismVolume、TruncatedRegularGrid、RectifiedGrid | g3d_shape.shape | Geo3DML标准WKB扩展格式（见8.4）；RectifiedGrid仅params |
 
 所有几何对象（含核心类型）均在g3d_shape登记一行，作为几何注册表：统一承载几何对象ID（g3d_id，即属性场的TargetShape引用键）、类型、外包盒、参数。核心类型行shape为NULL，读取时从要素表geom列取几何。
 
-### 8.2 g3d_shape与分块表
+### 8.2 g3d_shape
 
 ```sql
 CREATE TABLE g3d_shape (
@@ -497,26 +496,15 @@ CREATE TABLE g3d_shape (
   params TEXT,
   shape BLOB,
   compressed INTEGER NOT NULL DEFAULT 0,
-  chunked INTEGER NOT NULL DEFAULT 0,
   min_x DOUBLE, min_y DOUBLE, min_z DOUBLE,
   max_x DOUBLE, max_y DOUBLE, max_z DOUBLE,
   UNIQUE(feature_table, feature_fid)
-);
-
-CREATE TABLE g3d_shape_chunk (
-  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  shape_id INTEGER NOT NULL REFERENCES g3d_shape(id) ON DELETE CASCADE,
-  chunk_no INTEGER NOT NULL,
-  data BLOB NOT NULL,
-  UNIQUE(shape_id, chunk_no)
 );
 ```
 
 kind取值：Point、LineString、MultiPoint、MultiLineString、Annotation、TIN、MultiTIN、CornerPointGrid、CuboidVolume、TetrahedronVolume、TriangularPrismVolume、TruncatedRegularGrid、RectifiedGrid（与ObjectFactory几何类型名一致）。
 
-shape列存储Geo3DML标准WKB扩展格式字节流（见8.4）；compressed=1表示该字节流经zlib压缩，读取时先解压再按WKB解析。核心类型行shape为NULL。
-
-分块规则：编码后BLOB超过阈值（默认32MB，Writer可配）时切分为固定大小块写入g3d_shape_chunk，g3d_shape.shape置NULL、chunked=1；读取时按chunk_no拼接。规避SQLite单BLOB默认1GB上限并支持分段读取。
+shape列存储Geo3DML标准WKB扩展格式字节流（见8.4），整段存于单一BLOB，不分块；compressed=1表示该字节流经zlib压缩，读取时先解压再按WKB解析。核心类型行shape为NULL。
 
 ### 8.3 Standard GeoPackage Binary（核心类型）
 
@@ -535,7 +523,7 @@ GP头布局（小端）：
 
 ### 8.4 Geo3DML标准WKB扩展格式（扩展类型）
 
-扩展几何的BLOB编码采用Geo3DML标准自身定义的几何数据WKB扩展格式（见 ../../Geo3DML/doc/8.0-几何数据模块.md §8.4.2、表18），不使用项目私有编码。geo3dml_3d扩展仅定义容器级约定（存储表、压缩/分块、MultiTIN集合表示等），编码本身遵从标准。存储形态为原始WKB二进制字节流（BLOB）；Base64仅用于XML base64Binary嵌入/导出时的转换，不是存储形态。
+扩展几何的BLOB编码采用Geo3DML标准自身定义的几何数据WKB扩展格式（见 ../../Geo3DML/doc/8.0-几何数据模块.md §8.4.2、表18），不使用项目私有编码。geo3dml_3d扩展仅定义容器级约定（存储表、压缩、MultiTIN集合表示等），编码本身遵从标准。存储形态为原始WKB二进制字节流（BLOB）；Base64仅用于XML base64Binary嵌入/导出时的转换，不是存储形态。
 
 （1）类型代码（标准表18）与kind对应：
 
@@ -568,7 +556,7 @@ GP头布局（小端）：
 
 （4）读取与权威性：BLOB为权威存储；解码为SDK几何对象是有损视图（SDK API无邻接存储、用位置索引，显式IndexNo/NeighborList被丢弃）。导出XML时，字节拷贝路径可将BLOB直接Base64编码还原原嵌入流；合成路径自SDK对象重新生成文本或base64。
 
-（5）压缩与分块：属容器级包装，非标准编码的一部分。compressed=1表示shape字节流经zlib压缩；分块见8.2。标准WKB每记录含5字节头及IndexNo/邻接表，体积大于紧凑私有编码（TIN顶点38B、三角形33B、四面体41B）；CornerPointGrid体元反而更小（71B，存Pillar位置）。重复头部可压缩性高，默认启用zlib。
+（5）压缩：属容器级包装，非标准编码的一部分。compressed=1表示shape字节流经zlib压缩。标准WKB每记录含5字节头及IndexNo/邻接表，体积大于紧凑私有编码（TIN顶点38B、三角形33B、四面体41B）；CornerPointGrid体元反而更小（71B，存Pillar位置）。重复头部可压缩性高，默认启用zlib。
 
 ### 8.5 params（JSON，TEXT列）
 
@@ -856,7 +844,7 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 2. 注册扩展：按2.2清单写gpkg_extensions。
 3. 坐标系：收集各模型CRS，按第4章规则注册srs_id与g3d_crs_source。
 4. 工程：写g3d_project、工程元数据XML与引用、场景样式与光源。
-5. 模型（按ordinal）：写g3d_model、模型元数据；逐要素类建物理要素表、登记contents/geometry_columns、写字段语义（gpkg_data_columns+g3d_field_meta）；逐要素写属性行、几何（核心→geom列；扩展→Geo3DML WKB编码，字节拷贝/合成双路径→g3d_shape，超阈值分块）、属性场；写要素关系。
+5. 模型（按ordinal）：写g3d_model、模型元数据；逐要素类建物理要素表、登记contents/geometry_columns、写字段语义（gpkg_data_columns+g3d_field_meta）；逐要素写属性行、几何（核心→geom列；扩展→Geo3DML WKB编码，字节拷贝/合成双路径→g3d_shape）、属性场；写要素关系。
 6. 地图与图层：写g3d_map/g3d_layer/g3d_feature_class绑定；样式序列化（纹理内嵌与URI改写）、g3d_layer_style、RTE登记。
 7. 索引：建要素RTree与触发器、g3d_shape三维RTree；填充包络。
 8. 校验：执行15.1合规与一致性检查；事务提交；可选VACUUM。
@@ -867,7 +855,7 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 
 1. 打开容器：校验application_id、必备表、geo3dml_3d扩展注册与g3d_info版本；不支持的版本报错。
 2. 轻量枚举：读g3d_project/g3d_model/g3d_feature_class/g3d_map/g3d_layer，支持不加载几何的目录式浏览。
-3. 按需加载：要素属性行→Feature对象；几何按kind分派（核心→GP二进制解码；扩展→标准WKB解码，分块拼接、按compressed解压）；经ObjectFactory创建几何实例（与g3dxml一致，支持g3dvtk工厂）。
+3. 按需加载：要素属性行→Feature对象；几何按kind分派（核心→GP二进制解码；扩展→标准WKB解码，按compressed解压）；经ObjectFactory创建几何实例（与g3dxml一致，支持g3dvtk工厂）。
 4. 属性场懒加载：首次GetProperty时解码值数组。
 5. 样式：解析style_xml片段，纹理按gpkg-texture URI从g3d_texture供给；重建Map/Layer/Style后BindFeatureClassesToLayers。
 6. 元数据：从gpkg_metadata XML片段重建ProjectMetadata/ModelMetadata。
@@ -879,7 +867,6 @@ namespace g3dsqlite {
     /// GeoPackage写入选项。
     struct WriteOptions {
         bool compressBlobs = true;          ///< 几何与属性值BLOB启用zlib压缩
-        int chunkThresholdMB = 32;          ///< 几何BLOB分块阈值
         bool buildSpatialIndex = true;      ///< 建立RTree索引
         bool embedTextures = true;          ///< 内嵌纹理图片
         bool previewGeometry = false;       ///< 为TIN/MultiTIN写降级预览几何（MULTIPOLYGON Z）
@@ -920,13 +907,13 @@ namespace g3dsqlite {
 
 | # | 模块 | 内容 | 依赖 | 阶段 |
 |---|---|---|---|---|
-| 1 | 扩展规范文档 | geo3dml_3d扩展定义（表结构、容器约定：MultiTIN集合/压缩/分块、URI scheme、版本策略；几何编码引用Geo3DML标准§8.4.2），供gpkg_extensions.definition引用与公开发布 | 本方案 | 1 |
+| 1 | 扩展规范文档 | geo3dml_3d扩展定义（表结构、容器约定：MultiTIN集合/压缩、URI scheme、版本策略；几何编码引用Geo3DML标准§8.4.2），供gpkg_extensions.definition引用与公开发布 | 本方案 | 1 |
 | 2 | 容器管理 | 创建/打开/校验、PRAGMA（user_version=10400）、核心表与触发器、扩展注册、g3d_info | sqlite3 | 1 |
 | 3 | CRS注册 | Geo3DML CRS解析、srs_id分配、内嵌WKT库、g3d_crs_source、复合CRS构造 | 模块2 | 2 |
 | 4 | 元数据序列化 | 元数据XML片段生成/解析（对齐g3dxml）、gpkg_metadata登记、反范式列 | g3dxml | 2 |
 | 5 | 要素表管理 | DDL生成、Field映射与f_前缀命名、字段语义登记、contents/geometry_columns登记 | 模块2 | 2 |
 | 6 | 核心几何编解码 | GP头+WKB XYZ读写（4种核心类型+Annotation）、Requirement 152空几何编码（NaN空点） | 无 | 2 |
-| 7 | Geo3DML WKB编解码 | 标准WKB扩展格式（9101–9125）读写、Base64桥接、字节拷贝/合成双路径、压缩、分块 | zlib | 3 |
+| 7 | Geo3DML WKB编解码 | 标准WKB扩展格式（9101–9125）读写、Base64桥接、字节拷贝/合成双路径、压缩 | zlib | 3 |
 | 8 | 属性场编解码 | 列式值数组读写、元素数校验 | zlib | 3 |
 | 9 | 层级与关系 | g3d_project/model/map/layer/feature_class、要素关系读写 | 模块5 | 3 |
 | 10 | 样式与纹理 | 样式XML片段复用、纹理内嵌/URI改写/导出还原、RTE登记、场景样式与光源 | g3dxml | 3 |
@@ -936,7 +923,7 @@ namespace g3dsqlite {
 
 阶段划分与可行性评估一致：阶段1规范设计（约1周），阶段2合规基座（约2周），阶段3三维扩展（约2-3周），阶段4验证工具（约1-2周）。
 
-阶段1产出：doc/geo3dml-3d-extension.md（geo3dml_3d扩展规范，随仓库发布，已在doc/.gitignore加白名单），内容覆盖模块1要求的表结构、容器约定（MultiTIN集合/压缩/分块、gpkg-texture URI scheme、版本策略），几何编码引用Geo3DML标准§8.4.2。模块2产出：src/g3dsqlite容器管理实现（SQLiteConnection连接/语句/事务封装、Container创建/打开/校验、扩展注册、g3d_info）与单元测试G3DSqliteUnitTest；sqlite3依赖经vcpkg引入（启用rtree特性）。
+阶段1产出：doc/geo3dml-3d-extension.md（geo3dml_3d扩展规范，随仓库发布，已在doc/.gitignore加白名单），内容覆盖模块1要求的表结构、容器约定（MultiTIN集合/压缩、gpkg-texture URI scheme、版本策略），几何编码引用Geo3DML标准§8.4.2。模块2产出：src/g3dsqlite容器管理实现（SQLiteConnection连接/语句/事务封装、Container创建/打开/校验、扩展注册、g3d_info）与单元测试G3DSqliteUnitTest；sqlite3依赖经vcpkg引入（启用rtree特性）。
 
 阶段2产出（模块3-6，均位于src/g3dsqlite，单元测试并入G3DSqliteUnitTest）：
 
@@ -951,7 +938,7 @@ namespace g3dsqlite {
 
 | # | 模块 | 实现 | 说明 |
 |---|---|---|---|
-| 1 | Geo3DML WKB编解码 | Geo3DMLWKBCodec、Base64、BlobCompression、ShapeStore、Json/ShapeParams | 标准WKB（9101-9125）合成/解码、MultiTIN集合约定、字节拷贝路径、zlib压缩与分块、g3d_shape/g3d_shape_chunk注册读写、Annotation/RectifiedGrid params |
+| 1 | Geo3DML WKB编解码 | Geo3DMLWKBCodec、Base64、BlobCompression、ShapeStore、Json/ShapeParams | 标准WKB（9101-9125）合成/解码、MultiTIN集合约定、字节拷贝路径、zlib压缩、g3d_shape注册读写、Annotation/RectifiedGrid params |
 | 2 | 属性场编解码 | PropertyStore、PropertyValueCodec、GeometryElementCount | 列式值数组（f64/i32/u8/text）、value_count与几何元素数校验（TIN边去重、体元/角点网格/规则网格公式） |
 | 3 | 层级与关系 | HierarchyStore | 工程/模型/地图/图层/要素类登记与读回、反范式列写入、要素关系跨表存在性校验（关系在所有要素写入后统一写入，支持跨模型引用） |
 | 4 | 样式与纹理 | g3dxml::XMLStyleIO、StyleStore | 样式XML片段复用g3dxml读写、纹理内嵌与gpkg-texture URI改写、RTE media登记、场景样式与光源、纹理导出还原 |
@@ -1007,14 +994,14 @@ namespace g3dsqlite {
 |---|---|---|
 | 1 | 通用GIS软件仅能读写标准合规部分，三维几何/属性场需本SDK或OpenGeo3D解析 | 明确产品边界；可选预览几何（8.6）改善浏览体验 |
 | 2 | RTree float32精度导致大坐标索引误差 | 包络外扩+double精确复核 |
-| 3 | SQLite单BLOB默认上限约1GB | 分块表（默认32MB阈值） |
+| 3 | SQLite单BLOB默认上限约1GB | 几何对象数据量远小于上限，整段存储；zlib压缩减小体积 |
 | 4 | 单写者并发模型 | WAL多读单写；建模软件场景适配 |
 | 5 | 几何编码已遵从Geo3DML标准WKB；OGC未来若采纳官方GeoPackage三维扩展，仍需容器级迁移 | 编解码独立模块；编码与XML Base64同构，迁移成本低 |
 | 6 | 样式往返依赖g3dxml序列化质量 | 往返测试覆盖；缺陷修复同步 |
 | 7 | 自定义CRS的WKT表达不完整（局部坐标系语义损失） | g3d_crs_source无损保留原始字符串；WKT仅作互操作近似 |
 | 8 | 扩展definition URI需公开发布才具备完整互操作意义 | 阶段1产出规范文档并随仓库发布 |
 | 9 | 旧版客户端对1.4的识别：GDAL 3.7.1起支持1.4（3.11起默认），更旧的GDAL/QGIS及移动端GeoPackage库可能不识别user_version=10400 | 核心表结构与1.2读取器向后兼容（差异仅在触发器名与空几何编码）；如须兼容极旧客户端，可预留降级写出选项（后续可选） |
-| 10 | 标准WKB逐记录头与邻接表带来体积开销 | zlib压缩（重复头部可压缩性高）；分块存储 |
+| 10 | 标准WKB逐记录头与邻接表带来体积开销 | zlib压缩（重复头部可压缩性高） |
 
 ## 附录A：自定义表DDL汇总
 
