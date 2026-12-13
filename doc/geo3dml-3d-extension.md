@@ -573,7 +573,7 @@ GP头布局（小端）：
 
 ### 7.3 Geo3DML标准WKB扩展格式（扩展类型）
 
-扩展几何的BLOB编码采用Geo3DML标准自身定义的几何数据WKB扩展格式（Geo3DML标准§8.4.2、表18），不使用私有编码。本扩展仅定义容器级约定（存储表、压缩、MultiTIN集合表示等），编码本身遵从标准。存储形态为原始WKB二进制字节流（BLOB）；Base64仅用于XML base64Binary嵌入/导出时的转换，不是存储形态。
+扩展几何的BLOB编码采用Geo3DML标准自身定义的几何数据WKB扩展格式（Geo3DML标准§8.4.2、表18）。本扩展仅定义容器级约定（存储表、压缩、MultiTIN集合表示等）。存储形态为原始WKB二进制字节流（BLOB）；Base64仅用于XML base64Binary嵌入/导出时的转换，不是存储形态。
 
 （1）类型代码（标准表18）与kind对应：
 
@@ -591,7 +591,7 @@ GP头布局（小端）：
 （2）编码约定：
 
 1. WKB风格：每记录以byteOrder（1字节）+wkbType（uint32）起始；字节序按各记录byteOrder标志处理（允许混合）；坐标float64，索引/计数uint32。完整结构定义以Geo3DML标准§8.4.2为准。
-2. PointZ钉定为完整OGC WKB PointZ：byteOrder+wkbType=1001+3个float64（29字节）。适用于WKBVertex.point、Pillar.headPos/tailPos、PlaneGrid.origin。
+2. PointZ为完整OGC WKB PointZ：byteOrder+wkbType=1001+3个float64（29字节）。适用于WKBVertex.point、Pillar.headPos/tailPos、PlaneGrid.origin。
 3. MultiTIN：标准未定义TIN集合类型码，以标准WKB GeometryCollection（wkbType=7）表示，numGeometries个成员均为WKBGeoTin。此为本扩展的容器级约定。
 4. CornerPointGrid：体元存8个Pillar位置（double[8]），非完整角点坐标；WKBGeoCornerPointGridCell含valid（bool，1字节）+zValue（byte，0=elevation，1=length）+positions。Pillar按行优先（I-major）、体元按行-列-层顺序，与标准§8.3.4一致。
 5. TriangularPrism：标准将顶/底面嵌为完整WKBTriangle记录；约定嵌入三角形的indexNo=0、neighborIndices全-1，vertexIndices分别取棱柱顶面/底面3个顶点索引；棱柱自身neighborIndices无邻接时填-1。
@@ -772,7 +772,7 @@ CREATE TABLE g3d_style_texture (
 );
 ```
 
-登记行：base_table_name='g3d_style'，related_table_name='g3d_texture'，relation_name='media'，mapping_table_name='g3d_style_texture'。g3d_style与g3d_texture同时登记gpkg_contents（data_type='attributes'）。映射行由样式片段中的纹理引用派生，是权威引用的索引化冗余。
+登记行：base_table_name='g3d_style'，related_table_name='g3d_texture'，relation_name='media'，mapping_table_name='g3d_style_texture'。g3d_style与g3d_texture同时登记gpkg_contents（data_type='attributes'）。映射行由样式片段中的纹理引用派生。
 
 ### 11.4 场景样式与光源
 
