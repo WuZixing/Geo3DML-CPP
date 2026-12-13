@@ -156,6 +156,10 @@ CREATE TABLE IF NOT EXISTS g3d_relation_target (
 				}
 			}
 		}
+		if (!container_.Connection().Execute("INSERT OR IGNORE INTO gpkg_contents (table_name, data_type, identifier, description) VALUES ('g3d_model', 'attributes', 'g3d_model', 'Geo3DML模型');")) {
+			SetStatus(false, "登记g3d_model到gpkg_contents失败：" + container_.Connection().Error());
+			return false;
+		}
 		return true;
 	}
 

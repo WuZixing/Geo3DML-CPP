@@ -298,18 +298,39 @@ namespace g3dsqlite {
 		}
 		if (TableExists("gpkg_metadata_reference")) {
 			SQLiteStatement referenceStatement;
-			if (!container_.Connection().Prepare("SELECT row_id_value FROM gpkg_metadata_reference WHERE reference_scope = 'row' AND table_name = 'g3d_model';", referenceStatement)) {
+			if (!container_.Connection().Prepare("SELECT reference_scope, table_name, column_name, row_id_value FROM gpkg_metadata_reference;", referenceStatement)) {
 				AddIssue("引用", "无法查询gpkg_metadata_reference");
 				return false;
 			}
 			StepResult referenceStep = referenceStatement.Step();
 			while (referenceStep == StepResult::Row) {
-				if (!referenceStatement.IsColumnNull(0)) {
-					std::int64_t modelRowId = referenceStatement.ColumnInt64(0);
-					SQLiteStatement modelStatement;
-					if (!container_.Connection().Prepare("SELECT COUNT(*) FROM g3d_model WHERE id = ?;", modelStatement)
-						|| !modelStatement.BindInt64(1, modelRowId) || modelStatement.Step() != StepResult::Row || modelStatement.ColumnInt(0) == 0) {
-						AddIssue("引用", "模型元数据引用的g3d_model行不存在：" + std::to_string(modelRowId));
+				std::string scope = referenceStatement.ColumnText(0);
+				if (scope == "geopackage") {
+					if (!referenceStatement.IsColumnNull(1) || !referenceStatement.IsColumnNull(2) || !referenceStatement.IsColumnNull(3)) {
+						AddIssue("引用", "geopackage级元数据引用的table_name/column_name/row_id_value须为NULL（Requirement 97/98/99）");
+					}
+				} else {
+					if (referenceStatement.IsColumnNull(1)) {
+						AddIssue("引用", "非geopackage级元数据引用的table_name为空（Requirement 97）");
+					} else {
+						std::string tableName = referenceStatement.ColumnText(1);
+						SQLiteStatement contentsStatement;
+						if (!container_.Connection().Prepare("SELECT COUNT(*) FROM gpkg_contents WHERE table_name = ?;", contentsStatement)
+							|| !contentsStatement.BindText(1, tableName) || contentsStatement.Step() != StepResult::Row || contentsStatement.ColumnInt(0) == 0) {
+							AddIssue("引用", "元数据引用的表未登记gpkg_contents：" + tableName + "（Requirement 97）");
+						}
+						if (scope == "row" || scope == "row/col") {
+							if (referenceStatement.IsColumnNull(3)) {
+								AddIssue("引用", "row级元数据引用的row_id_value为空（Requirement 99）");
+							} else if (tableName == "g3d_model") {
+								std::int64_t modelRowId = referenceStatement.ColumnInt64(3);
+								SQLiteStatement modelStatement;
+								if (!container_.Connection().Prepare("SELECT COUNT(*) FROM g3d_model WHERE id = ?;", modelStatement)
+									|| !modelStatement.BindInt64(1, modelRowId) || modelStatement.Step() != StepResult::Row || modelStatement.ColumnInt(0) == 0) {
+									AddIssue("引用", "模型元数据引用的g3d_model行不存在：" + std::to_string(modelRowId));
+								}
+							}
+						}
 					}
 				}
 				referenceStep = referenceStatement.Step();

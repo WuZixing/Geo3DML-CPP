@@ -1,7 +1,7 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.14.0
-日期：2026-12-02
+版本：v0.14.1
+日期：2026-12-13
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
 
@@ -127,7 +127,7 @@ definition列取值：标准扩展用各自规范URL，优先使用1.4版永久�
 | 12 | g3d_info | 自定义 | 扩展版本与容器级信息 | 否 |
 | 13 | g3d_crs_source | 自定义 | Geo3DML原始CRS信息 | 否 |
 | 14 | g3d_project | 自定义 | 工程 | 否 |
-| 15 | g3d_model | 自定义 | 模型 | 否 |
+| 15 | g3d_model | 自定义 | 模型 | 是，attributes |
 | 16 | g3d_feature_class | 自定义 | 要素类注册与三维外包盒 | 否 |
 | 17 | g3d_map | 自定义 | 三维地质图 | 否 |
 | 18 | g3d_layer | 自定义 | 图层 | 否 |
@@ -147,7 +147,7 @@ definition列取值：标准扩展用各自规范URL，优先使用1.4版永久�
 | 32 | rtree_<要素表>_geom | 标准索引 | 要素二维空间索引 | 否 |
 | 33 | rtree_g3d_shape_bbox | 自定义索引 | 几何三维空间索引 | 否 |
 
-说明：g3d_style与g3d_texture因参与RTE关系，按RTE Requirement 5/6必须登记gpkg_contents（data_type='attributes'）；其余g3d_*表属扩展内部表，不登记，避免在GIS软件图层列表中产生噪声。
+说明：g3d_style与g3d_texture因参与RTE关系，按RTE Requirement 5/6必须登记gpkg_contents（data_type='attributes'）；g3d_model因模型元数据对其做row级引用，按Metadata扩展Requirement 97必须登记gpkg_contents（data_type='attributes'）；其余g3d_*表属扩展内部表，不登记，避免在GIS软件图层列表中产生噪声。
 
 ### 3.2 关联关系概要
 
@@ -225,7 +225,7 @@ CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，
 | 1 | ProjectMetadata | dataset | geopackage | NULL | NULL | NULL |
 | 2 | ModelMetadata | dataset | row | g3d_model | 模型行id | 工程元数据id |
 
-timestamp列写ISO 8601当前时间，格式遵循YYYY-MM-DDTHH:MM:SS.SSSZ严格模板（1.4保留Requirement 5的DATETIME格式要求，放宽提案已被撤回）。独立模型包（无工程）时，模型元数据reference_scope仍为row，md_parent_id为NULL。
+timestamp列写ISO 8601当前时间，格式遵循YYYY-MM-DDTHH:MM:SS.SSSZ严格模板（1.4保留Requirement 5的DATETIME格式要求，放宽提案已被撤回）。独立模型包（无工程）时，模型元数据reference_scope仍为row，md_parent_id为NULL。按Metadata扩展Requirement 97，geopackage级引用的table_name/column_name/row_id_value须为NULL；row级引用的table_name须已登记gpkg_contents，故g3d_model登记为attributes表（见3.1）。
 
 ### 5.3 元数据字段映射
 

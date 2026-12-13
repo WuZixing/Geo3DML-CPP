@@ -177,4 +177,14 @@ namespace {
 		EXPECT_FALSE(validator.Validate());
 		EXPECT_NE(validator.Error().find("gpkg_geometry_columns"), std::string::npos);
 	}
+
+	TEST_F(ValidatorTest, UnregisteredMetadataReferenceTableFails) {
+		WriteValidProject();
+		ASSERT_TRUE(Tamper("DELETE FROM gpkg_contents WHERE table_name = 'g3d_model';"));
+		g3dsqlite::Container container;
+		ASSERT_TRUE(container.Open(filePath_, true)) << container.Error();
+		g3dsqlite::Validator validator(container);
+		EXPECT_FALSE(validator.Validate());
+		EXPECT_NE(validator.Error().find("Requirement 97"), std::string::npos);
+	}
 }

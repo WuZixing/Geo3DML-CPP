@@ -235,5 +235,6 @@ namespace {
 		ASSERT_TRUE(store.EnsureSchema()) << store.Error();
 		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('g3d_project', 'g3d_model', 'g3d_feature_class', 'g3d_map', 'g3d_layer', 'g3d_feature_relation', 'g3d_relation_target');"), 7);
 		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM gpkg_extensions WHERE table_name IN ('g3d_project', 'g3d_model', 'g3d_feature_class', 'g3d_map', 'g3d_layer', 'g3d_feature_relation', 'g3d_relation_target') AND extension_name = 'geo3dml_3d';"), 7);
+		EXPECT_EQ(QueryInt("SELECT COUNT(*) FROM gpkg_contents WHERE table_name = 'g3d_model' AND data_type = 'attributes';"), 1);
 	}
 }

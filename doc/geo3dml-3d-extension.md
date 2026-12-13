@@ -1,7 +1,7 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.4
-日期：2026-12-01
+版本：v1.0.5
+日期：2026-12-13
 扩展版本：1.0（记录于g3d_info.extension_version）
 
 ## 1. 扩展概述
@@ -132,7 +132,7 @@ Geo3DML对象继承gml:AbstractGMLType（GML 3.2.1），其gml:id为xs:ID类型�
 | 1 | g3d_info | 自定义 | 扩展版本与容器级信息 | 否 |
 | 2 | g3d_crs_source | 自定义 | Geo3DML原始CRS信息 | 否 |
 | 3 | g3d_project | 自定义 | 工程 | 否 |
-| 4 | g3d_model | 自定义 | 模型 | 否 |
+| 4 | g3d_model | 自定义 | 模型 | 是，attributes |
 | 5 | g3d_feature_class | 自定义 | 要素类注册与三维外包盒 | 否 |
 | 6 | g3d_map | 自定义 | 三维地质图 | 否 |
 | 7 | g3d_layer | 自定义 | 图层 | 否 |
@@ -154,7 +154,7 @@ Geo3DML对象继承gml:AbstractGMLType（GML 3.2.1），其gml:id为xs:ID类型�
 | 23 | rtree_<要素表>_geom | 标准索引 | 要素二维空间索引 | 否 |
 | 24 | rtree_g3d_shape_bbox | 自定义索引 | 几何三维空间索引 | 否 |
 
-g3d_style与g3d_texture因参与RTE关系，按RTE Requirement 5/6必须登记gpkg_contents（data_type='attributes'）；其余g3d_*表属扩展内部表，不登记，避免在GIS软件图层列表中产生噪声。
+g3d_style与g3d_texture因参与RTE关系，按RTE Requirement 5/6必须登记gpkg_contents（data_type='attributes'）；g3d_model因模型元数据对其做row级引用，按Metadata扩展Requirement 97必须登记gpkg_contents（data_type='attributes'）；其余g3d_*表属扩展内部表，不登记，避免在GIS软件图层列表中产生噪声。
 
 ### 6.2 关联关系概要
 
@@ -702,7 +702,7 @@ CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，
 | 1 | ProjectMetadata | dataset | geopackage | NULL | NULL | NULL |
 | 2 | ModelMetadata | dataset | row | g3d_model | 模型行id | 工程元数据id |
 
-timestamp列写ISO 8601当前时间，格式遵循YYYY-MM-DDTHH:MM:SS.SSSZ严格模板。独立模型包（无工程）时，模型元数据reference_scope仍为row，md_parent_id为NULL。
+timestamp列写ISO 8601当前时间，格式遵循YYYY-MM-DDTHH:MM:SS.SSSZ严格模板。独立模型包（无工程）时，模型元数据reference_scope仍为row，md_parent_id为NULL。按Metadata扩展Requirement 97，geopackage级引用的table_name/column_name/row_id_value须为NULL；row级引用的table_name须已登记gpkg_contents，故g3d_model登记为attributes表（见6.1）。
 
 ### 10.3 元数据字段映射
 
@@ -873,6 +873,39 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 5. 元数据：XML片段逐字保留（权威存储）。
 6. 样式：经XML片段往返语义一致；纹理URI改写可逆（original_uri保留）。
 7. base64模式XML与GeoPackage互转：BLOB与Base64解码字节流位级一致（字节拷贝路径）。
+
+## 15. 判断*.gpkg文件是否为Geo3DML数据
+
+判断分三层：先确认是GeoPackage容器，再确认注册了geo3dml_3d扩展，最后区分工程包/模型包。
+
+1. 容器层：是不是GeoPackage
+
+  > ```sql
+  > PRAGMA application_id;   -- 须为 0x47504B47（"GPKG"）
+  > PRAGMA user_version;     -- 须为 10400（GeoPackage 1.4.0）
+  > ```
+
+2. 扩展层：是不是Geo3DML数据
+
+  检查是否注册了Geo3DML扩展：`geo3dml_3d`：
+
+  > ```sql
+  > -- 判据一：扩展注册（标准机制，任何GeoPackage读取器都可据此发现扩展）
+  > SELECT COUNT(*) FROM gpkg_extensions WHERE extension_name = 'geo3dml_3d';
+  > -- 判据二：扩展信息表（本扩展特有）
+  > SELECT extension_version FROM g3d_info;   -- 当前须为 '1.0'
+  > ```
+
+  两者同时满足，即可判定该文件是按geo3dml_3d扩展存储Geo3DML数据。`gpkg_extensions.definition`列还给出扩展规范文档URI，供查阅表结构约定。
+
+3. 内容层：工程还是独立模型
+
+  一个文件至多一个工程，独立模型包则允许表`g3d_project`为空：
+
+  > ```sql
+  > SELECT COUNT(*) FROM g3d_project;   -- 1 → 工程包；0 → 独立模型包
+  > SELECT COUNT(*) FROM g3d_model;     -- 须 ≥ 1，否则不是有效的Geo3DML数据包
+  > ```
 
 ## 附录A：几何编码示例
 
