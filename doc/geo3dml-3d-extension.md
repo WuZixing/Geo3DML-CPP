@@ -1,6 +1,6 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.6
+版本：v1.0.7
 日期：2026-12-13
 扩展版本：1.0（记录于g3d_info.extension_version）
 
@@ -142,16 +142,17 @@ Geo3DML对象继承gml:AbstractGMLType（GML 3.2.1），其gml:id为xs:ID类型�
 | 11 | g3d_property | 自定义 | 属性场 | 否 |
 | 12 | g3d_property_field | 自定义 | 属性场字段定义 | 否 |
 | 13 | g3d_property_values | 自定义 | 属性场值（列式BLOB） | 否 |
-| 14 | g3d_feature_relation | 自定义 | 要素关系 | 否 |
-| 15 | g3d_relation_target | 自定义 | 关系目标要素 | 否 |
-| 16 | g3d_style | 自定义 | 样式（XML片段BLOB） | 是，attributes |
-| 17 | g3d_layer_style | 自定义 | 图层-样式绑定 | 否 |
-| 18 | g3d_texture | 自定义（RTE媒体表） | 纹理图像与图例符号 | 是，attributes |
-| 19 | g3d_style_texture | RTE映射表 | 样式-纹理关联 | 否 |
-| 20 | g3d_scene_style | 自定义 | 场景样式 | 否 |
-| 21 | g3d_light | 自定义 | 光源 | 否 |
-| 22 | rtree_<要素表>_geom | 标准索引 | 要素二维空间索引 | 否 |
-| 23 | rtree_g3d_shape_bbox | 自定义索引 | 几何三维空间索引 | 否 |
+| 14 | g3d_property_values_chunk | 自定义 | 大属性值数组BLOB分块 | 否 |
+| 15 | g3d_feature_relation | 自定义 | 要素关系 | 否 |
+| 16 | g3d_relation_target | 自定义 | 关系目标要素 | 否 |
+| 17 | g3d_style | 自定义 | 样式（XML片段BLOB） | 是，attributes |
+| 18 | g3d_layer_style | 自定义 | 图层-样式绑定 | 否 |
+| 19 | g3d_texture | 自定义（RTE媒体表） | 纹理图像与图例符号 | 是，attributes |
+| 20 | g3d_style_texture | RTE映射表 | 样式-纹理关联 | 否 |
+| 21 | g3d_scene_style | 自定义 | 场景样式 | 否 |
+| 22 | g3d_light | 自定义 | 光源 | 否 |
+| 23 | rtree_<要素表>_geom | 标准索引 | 要素二维空间索引 | 否 |
+| 24 | rtree_g3d_shape_bbox | 自定义索引 | 几何三维空间索引 | 否 |
 
 g3d_style与g3d_texture因参与RTE关系，按RTE Requirement 5/6必须登记gpkg_contents（data_type='attributes'）；g3d_model因模型元数据对其做row级引用，按Metadata扩展Requirement 97必须登记gpkg_contents（data_type='attributes'）；其余g3d_*表属扩展内部表，不登记，避免在GIS软件图层列表中产生噪声。
 
@@ -423,17 +424,27 @@ CREATE TABLE g3d_property_values (
   value_count INTEGER NOT NULL,
   encoding TEXT NOT NULL CHECK (encoding IN ('f64','i32','u8','text')),
   compressed INTEGER NOT NULL DEFAULT 0,
-  "values" BLOB NOT NULL,
+  chunked INTEGER NOT NULL DEFAULT 0,
+  "values" BLOB,
   UNIQUE(property_id, field_index)
+);
+
+CREATE TABLE g3d_property_values_chunk (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  property_values_id INTEGER NOT NULL REFERENCES g3d_property_values(id) ON DELETE CASCADE,
+  chunk_no INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  UNIQUE(property_values_id, chunk_no)
 );
 ```
 
 设计要点：
 
 1. 一个几何对象可挂多个属性场（Vertex/Edge/Face/Voxel各一），target_shape_g3d_id指向g3d_shape.g3d_id（即Geometry的gml:id），与ShapeProperty.TargetShape语义一致。
-2. 值采用列式存储：每字段一行，整段值数组打包为一个BLOB。百万级体元的属性场不产生百万行记录。
-3. 字段定义完整保留Field语义（含Uom、Definition、NoData），version_no/version_timestamp保留属性场版本信息。
-4. NoData哨兵值按原值存入数组，不转NULL。
+2. 值采用列式存储：每字段一行。百万级体元的属性场不产生百万行记录。
+3. 值数组整段存于BLOB；编码后（如启用压缩则为压缩后）BLOB超过阈值（默认32MB，写入端可配）时切分为固定大小块写入g3d_property_values_chunk，values置NULL、chunked=1；读取时按chunk_no升序拼接后再解压/解码。值数组随几何元素数线性增长，分块规避SQLite单BLOB默认1GB上限并支持分段读取。
+4. 字段定义完整保留Field语义（含Uom、Definition、NoData），version_no/version_timestamp保留属性场版本信息。
+5. NoData哨兵值按原值存入数组，不转NULL。
 
 值数组编码与一致性约束见第8章。
 
@@ -629,13 +640,14 @@ TruncatedRegularGrid的平面网格参数已含于WKB载荷（WKBGeoTruncatedReg
 | 3 | Boolean | u8 | uint8[count]，0/1 |
 | 4 | Text/Category | text | uint32 offsets[count+1] + UTF-8字节串；第i个值为字节区间[offsets[i], offsets[i+1])；空串为等值偏移 |
 
-compressed=1时values列为上述字节流的zlib压缩结果。
+compressed=1时values列为上述字节流的zlib压缩结果。chunked=1时values列为NULL，字节流分块存于g3d_property_values_chunk，读取时按chunk_no升序拼接后再解压/解码（见6.9）。
 
 ### 8.2 一致性约束（读写层校验）
 
 1. value_count必须等于目标几何对应采样目标的元素数（顶点数/边数/面片数/体元数）；边数由几何拓扑推算（TIN三角形边去重等），读取端校验失败即报错。
 2. 同一属性场内各字段value_count一致。
 3. RectifiedGrid体元数=(highI-lowI)*(highJ-lowJ)*(highK-lowK)；CornerPointGrid体元数=dimI*dimJ*dimK。
+4. chunked=1时values须为NULL且分块行齐全（chunk_no自0连续）；chunked=0时values非NULL。
 
 ## 9. 坐标参照系约定
 
@@ -828,7 +840,7 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 
 1. 扩展自身版本记录于g3d_info.extension_version（当前"1.0"），独立于GeoPackage容器版本（user_version=10400）。
 2. 读取端打开容器时须校验：application_id、必备表、geo3dml_3d扩展注册与g3d_info版本；不支持的版本报错，不静默降级。
-3. 几何编码遵从Geo3DML标准§8.4.2，与XML base64Binary嵌入流同构；容器级约定（MultiTIN集合表示、压缩、URI scheme）的演化通过扩展版本号管理。OGC未来若采纳官方GeoPackage三维扩展，编解码独立模块可替换，容器级迁移。
+3. 几何编码遵从Geo3DML标准§8.4.2，与XML base64Binary嵌入流同构；容器级约定（MultiTIN集合表示、压缩、属性值分块、URI scheme）的演化通过扩展版本号管理。OGC未来若采纳官方GeoPackage三维扩展，编解码独立模块可替换，容器级迁移。
 4. 核心表结构与GeoPackage 1.2读取器向后兼容（差异仅在触发器名与空几何编码）；GDAL 3.7.1起支持1.4（3.11起默认输出10400），更旧的客户端可能不识别user_version=10400。
 5. 通用GIS软件仅能读写标准合规部分（属性、2D/2.5D几何、元数据、CRS、纹理媒体关联）；三维几何、属性场、要素关系、层级与样式须由支持本扩展的读写层解析。
 
@@ -843,7 +855,7 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 | 3 | 每张要素表在gpkg_contents有features行，在gpkg_geometry_columns有合法声明 |
 | 4 | gpkg_extensions注册完整（标准扩展+geo3dml_3d），definition/scope合法 |
 | 5 | 外键完整性（PRAGMA foreign_key_check）；g3d_id跨表引用存在性；对象ID包内按类型唯一、要素ID跨全部要素表唯一 |
-| 6 | 属性场value_count与几何元素数一致；采样目标合法 |
+| 6 | 属性场value_count与几何元素数一致；采样目标合法；分块行与chunked标志自洽 |
 | 7 | 几何BLOB的wkbType/计数自洽；索引包络覆盖实际几何 |
 | 8 | RTE登记与映射行一致；g3d_style/g3d_texture已登记contents |
 | 9 | RTree触发器为1.4版本：update5/update6/update7齐全，无弃用的update1/update3 |
