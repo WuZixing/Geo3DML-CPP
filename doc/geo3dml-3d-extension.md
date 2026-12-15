@@ -30,15 +30,14 @@
 
 | # | 约束 | 对本扩展的影响 |
 |---|---|---|
-| 1 | GeoPackage核心几何类型仅8种线性类型，不含TIN/POLYHEDRALSURFACE。 | TIN与体几何不能进入要素表几何列的核心编码，须以本扩展的g3d_shape表存储。 |
-| 2 | Annex F.1非线性几何扩展不含TIN；F.2用户自定义几何类型的GeoPackageBinary编码扩展已于2016年被移除。 | ExtendedGeoPackageBinary（flags bit5=1）路线不可用，扩展的三维几何数据用自定义表+BLOB的方案。 |
-| 3 | attributes表必须具有INTEGER PRIMARY KEY AUTOINCREMENT列（Requirement 119）。 | 本扩展全部数据表统一使用 id INTEGER PRIMARY KEY AUTOINCREMENT。 |
-| 4 | RTree空间索引扩展仅二维，RTree坐标为32位浮点。 | 三维索引以本扩展自定义；索引包络须外扩并精确复核。 |
-| 5 | gpkg_geometry_columns的z/m列取值：0禁止、1必须、2可选。 | 带Z的核心几何声明z=2、m=0。 |
-| 6 | F.4几何类型触发器、F.5几何SRS触发器扩展已弃用。 | 几何类型/SRS一致性由读写层校验，不建这两类触发器。 |
-| 7 | Related Tables Extension的relation_name限media、simple_attributes、features、attributes、tiles或 x-<author>_<name> 形式。 | 纹理用标准media类；地质要素关系语义超出RTE表达能力，用本扩展自定义表。 |
-| 8 | GeoPackage 1.4重构RTree索引触发器：update1、update3弃用，由update5与update6+update7取代。 | 必须创建1.4触发器组，不得创建弃用触发器。 |
-| 9 | Requirement 152：空几何须置空标志、包络指示为0，空Point以IEEE-754 quiet NaN坐标编码。 | 核心几何编码器按此实现。 |
+| 1 | GeoPackage核心几何类型仅8种线性类型，Annex F.1非线性几何扩展有7中类型，但均不含Geo3DML使用的TIN、POLYHEDRALSURFACE等几何数据。同时，Annex F.2用户自定义几何类型的GeoPackageBinary编码扩展已于2016年被移除。 | 本扩展需要定义存储TIN与体几何的机制。本扩展使用专门的g3d_shape表存储这些几何数据，一方面便于统一建立三维空间索引，一方面也便于记录属性场与几何对象的关联关系（属性场不是关联至要素）。而GeoPackage定义的要素表中的几何数据列则可选择性的用于存储上述几何对象的平面投影数据（如用于预览等）。 |
+| 2 | attributes表必须具有INTEGER PRIMARY KEY AUTOINCREMENT列（Requirement 119）。 | 本扩展全部数据表统一使用 id INTEGER PRIMARY KEY AUTOINCREMENT。 |
+| 3 | RTree空间索引扩展仅二维，RTree坐标为32位浮点。 | 三维索引以本扩展自定义；索引包络须外扩并精确复核。 |
+| 4 | gpkg_geometry_columns的z/m列取值：0禁止、1必须、2可选。 | 带Z的核心几何声明z=2、m=0。 |
+| 5 | F.4几何类型触发器、F.5几何SRS触发器扩展已弃用。 | 几何类型/SRS一致性由读写层校验，不建这两类触发器。 |
+| 6 | Related Tables Extension的relation_name限media、simple_attributes、features、attributes、tiles或 x-<author>_<name> 形式。 | 纹理用标准media类；地质要素关系语义超出RTE表达能力，用本扩展自定义表。 |
+| 7 | GeoPackage 1.4重构RTree索引触发器：update1、update3弃用，由update5与update6+update7取代。 | 必须创建1.4触发器组，不得创建弃用触发器。 |
+| 8 | Requirement 152：空几何须置空标志、包络指示为0，空Point以IEEE-754 quiet NaN坐标编码。 | 核心几何编码器按此实现。 |
 
 ## 2. 规范性引用
 
@@ -62,7 +61,7 @@
 | 2 | PRAGMA user_version | 10400（GeoPackage 1.4.0，五位数编码：主版本×10000+次版本×100+修订号） |
 | 3 | 编码 | UTF-8（SQLite默认） |
 | 4 | PRAGMA foreign_keys | ON（读写会话均开启） |
-| 5 | 日志模式 | 写入期DELETE或WAL；交付文件建议VACUUM后DELETE模式 |
+| 5 | 日志模式 | 写入期DELETE或WAL；交付文件建议VACUUM后DELETE模式。 |
 | 6 | 文件扩展名 | .gpkg |
 | 7 | 媒体类型 | application/geopackage+sqlite3 |
 
@@ -304,10 +303,10 @@ CREATE TABLE fc_<name>_<id> (
 | # | 列 | 来源 | 说明 |
 |---|---|---|---|
 | 1 | fid | 容器主键 | 标准要求的整型自增主键 |
-| 2 | g3d_id | Feature.GetID() | Geo3DML要素ID（gml:id原始字符串），跨表引用键 |
+| 2 | g3d_id | Feature.GetID() | Geo3DML要素ID（gml:id原始字符串），跨表引用键。 |
 | 3 | g3d_name | Feature.GetName() | 要素名称 |
-| 4 | geom | Feature.GetGeometry() | 核心类型几何的Standard GeoPackage Binary；扩展类型几何为NULL（见第7章） |
-| 5 | 属性列 | 要素字段值 | 每Field一列，列名f_<Field.Name>（见5.1） |
+| 4 | geom | Feature.GetGeometry() | 核心类型几何的Standard GeoPackage Binary；扩展类型几何此处为NULL，真实数据存g3d_shape（见第7章）。 |
+| 5 | 属性列 | 要素字段值 | 每Field一列，列名f_<Field.Name>（见5.1）。 |
 
 Field到列的映射：
 
@@ -343,7 +342,7 @@ Field到列的映射：
 
 Schema扩展（gpkg_data_columns）登记：table_name/column_name=物理表名/列名，name=Field.Name（原始字段名），title=Field.Label，description=Field.Description，mime_type=NULL（非BLOB列），constraint_name可选指向gpkg_data_column_constraints。
 
-Schema扩展无值类型/Uom/Definition/NoData槽位，以自定义表补充。Field.Name/Label/Description以gpkg_data_columns.name/title/description为权威，本表不重复存储，两表按(table_name, column_name)关联：
+Schema扩展没有值类型、Uom、Definition、NoData等槽位，以自定义表补充。Field.Name/Label/Description以gpkg_data_columns.name/title/description为权威，本表不重复存储，两表按(table_name, column_name)关联：
 
 ```sql
 CREATE TABLE g3d_field_meta (
@@ -656,10 +655,10 @@ Geo3DML的CRS信息位于ModelMetadata：CoordRefSysID（字符串标识）、Co
 
 | # | 输入情形 | 处理 |
 |---|---|---|
-| 1 | 可解析为EPSG代码（如"EPSG:4326"、"urn:ogc:def:crs:EPSG::4326"） | srs_id=EPSG代码，organization='EPSG'，organization_coordsys_id=代码；definition/definition_12_063取内置WKT库 |
-| 2 | 已知投影/地理CRS但非EPSG编号 | 按名称匹配内置WKT库；匹配成功按情形1处理 |
-| 3 | 局部工程坐标系（无公共定义） | 分配自定义srs_id（从1000000起递增），organization='Geo3DML'；definition写WKT1 LOCAL_CS，definition_12_063写WKT2 ENGCRS（工程坐标系，基准面名称取CRS标识） |
-| 4 | 无法识别且无WKT来源 | 写入失败并报错（不静默使用undefined）；写入端选项允许调用者显式提供WKT |
+| 1 | 可解析为EPSG代码（如"EPSG:4326"、"urn:ogc:def:crs:EPSG::4326"） | srs_id=EPSG代码，organization='EPSG'，organization_coordsys_id=代码；definition/definition_12_063取内置WKT库。 |
+| 2 | 已知投影/地理CRS但非EPSG编号 | 按名称匹配内置WKT库；匹配成功按情形1处理。 |
+| 3 | 局部工程坐标系（无公共定义） | 分配自定义srs_id（从1000000起递增），organization='Geo3DML'；definition写WKT1 LOCAL_CS，definition_12_063写WKT2 ENGCRS（工程坐标系，基准面名称取CRS标识）。 |
+| 4 | 无法识别且无WKT来源 | 写入失败并报错（不静默使用undefined）；写入端选项允许调用者显式提供WKT。 |
 
 CoordRefSysID为权威名（如"EPSG"）且CoordRefSysParam为数字代码时，组合为EPSG代码按情形1处理（Geo3DML样例数据即此形式）。EPSG引用支持"EPSG:<代码>"、"urn:ogc:def:crs:EPSG:<版本>:<代码>"、"http(s)://www.opengis.net/def/crs/EPSG/<版本>/<代码>"三种写法，不区分大小写。非空且无法按情形1/2识别的标识按情形3处理；标识非空但无法识别且无显式WKT时按情形4报错。CoordRefSysID与CoordRefSysParam均为空（源数据缺少CRS元数据）时取srs_id=-1（undefined Cartesian），不臆造WKT。
 
@@ -778,7 +777,7 @@ CREATE TABLE g3d_style_texture (
 
 ### 11.5 Actor不持久化
 
-Actor是图层内要素的渲染绑定对象，由要素与样式派生；Geo3DML XML写出时亦将Actor合成按要素ID匹配的样式规则，而非独立持久化。本扩展保持一致：Actor不建表，读取端重建。Actor的运行时可见性状态不属于Geo3DML交换语义，不存储。
+Actor是图层内要素的渲染绑定对象，由要素与样式派生。Geo3DML XML写出时亦将Actor合成按要素ID匹配的样式规则，而非独立持久化。本扩展保持一致：Actor不建表，由读取端重建。Actor的运行时可见性状态不属于Geo3DML交换语义，不存储。
 
 ## 12. 空间索引约定
 
