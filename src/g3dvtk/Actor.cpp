@@ -408,7 +408,7 @@ void Actor::ConfigByMaterial(const geo3dml::PBRMaterial& m, vtkProperty* p) cons
 					texImage->SetStream(stream);
 				}
 			}
-		} else if (!geo3dml::ImageDataURI::HasScheme(imageURI)) {
+		} else if (!geo3dml::ImageDataURI::HasOnlineScheme(imageURI)) {
 			texImage.TakeReference(readerFactory->CreateImageReader2(imageURI.c_str()));
 			if (texImage.Get() != nullptr) {
 				texImage->SetFileName(imageURI.c_str());

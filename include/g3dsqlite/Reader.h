@@ -18,10 +18,8 @@ namespace g3dsqlite {
 		~Reader();
 
 		/// @brief 读取工程或模型。
-		/// @param materializeEmbeddedTextures 为true时，在构建Actor前将内嵌纹理BLOB编码为data URI并改写gpkg-texture URI，
-		///        供上层应用统一处理从XML与GeoPackage读入的纹理data URI；为false时保留内部URI，由调用者经GetTextureData自行处理。
 		/// @return 工程对象（含工程时）或模型对象（独立模型包）。调用者负责释放。失败返回nullptr。
-		geo3dml::Object* LoadFile(const std::string& filePath, bool materializeEmbeddedTextures = false);
+		geo3dml::Object* LoadFile(const std::string& filePath);
 
 		/// @brief 读取内嵌纹理图片数据（供解析gpkg-texture URI）。
 		bool GetTextureData(const std::string& textureG3dId, std::string& data, std::string& contentType);

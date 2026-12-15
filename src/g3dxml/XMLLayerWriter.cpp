@@ -5,18 +5,14 @@
 
 using namespace g3dxml;
 
-namespace {
-
 	/// 计算纹理图片在XML中的URI：带scheme者（data:、http:、gpkg-texture:等）原样透传，本地文件内嵌为data URI。
-	bool ImageURIForOutput(const geo3dml::Texture& tex, std::string& uri, std::string& error) {
-		const std::string& original = tex.GetImageURI();
-		if (geo3dml::ImageDataURI::HasScheme(original)) {
-			uri = original;
-			return true;
-		}
-		return geo3dml::ImageDataURI::FromLocalFile(original, tex.GetImageMime(), uri, error);
+bool ImageURIForOutput(const geo3dml::Texture& tex, std::string& uri, std::string& error) {
+	const std::string& original = tex.GetImageURI();
+	if (geo3dml::ImageDataURI::HasOnlineScheme(original)) {
+		uri = original;
+		return true;
 	}
-
+	return geo3dml::ImageDataURI::FromLocalFile(original, tex.GetImageMime(), uri, error);
 }
 
 XMLLayerWriter::XMLLayerWriter() {

@@ -30,7 +30,7 @@ namespace g3dsqlite {
 
 	bool ExportGeoPackageToXML(const std::string& gpkgFilePath, const std::string& xmlFilePath, std::string& errorMessage) {
 		Reader reader;
-		std::unique_ptr<geo3dml::Object> object(reader.LoadFile(gpkgFilePath, true));
+		std::unique_ptr<geo3dml::Object> object(reader.LoadFile(gpkgFilePath));
 		if (object == nullptr) {
 			errorMessage = "读取GeoPackage失败：" + reader.Error();
 			return false;

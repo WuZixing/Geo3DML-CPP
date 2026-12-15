@@ -96,16 +96,19 @@ bool XMLReaderHelper::IsRelativePath(const std::string& path) {
 	}
 	std::wstring widePath(wPath);
 	std::free(wPath);
-	if (widePath.size() >= 2 && widePath[0] == L'\\' && widePath[1] == L'\\') {
+	if (widePath._Starts_with(L"file:")) {
 		return false;
 	}
-	if (widePath.size() >= 3 && std::iswalpha(widePath[0]) && widePath[1] == L':'
+	else if (widePath.size() >= 2 && widePath[0] == L'\\' && widePath[1] == L'\\') {
+		return false;
+	}
+	else if (widePath.size() >= 3 && std::iswalpha(widePath[0]) && widePath[1] == L':'
 		&& (widePath[2] == L'\\' || widePath[2] == L'/')) {
 		return false;
 	}
 	return true;
 #else
-	if (!path.empty() && path.at(0) == '/') {
+	if (!path.empty() && (path.at(0) == '/' || path._Starts_with("file:"))) {
 		return false;
 	} else {
 		return true;

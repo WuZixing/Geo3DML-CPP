@@ -313,7 +313,9 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 				textureRowId = cached->second.second;
 				return true;
 			}
-			if (geo3dml::ImageDataURI::IsDataURI(originalUri)) {
+			if (geo3dml::ImageDataURI::IsRemote(originalUri)) {
+				contentType = texture.GetImageMime().empty() ? std::string("application/octet-stream") : texture.GetImageMime();
+			} else if (geo3dml::ImageDataURI::IsDataURI(originalUri)) {
 				std::string mime;
 				if (!geo3dml::ImageDataURI::Parse(originalUri, mime, data)) {
 					SetStatus(false, "纹理data URI解析失败");

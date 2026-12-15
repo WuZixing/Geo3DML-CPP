@@ -18,7 +18,7 @@ TEST(G3DVTKGeoPackageTextureTest, EmbeddedTextureBecomesVTKTexture) {
 	ASSERT_TRUE(std::filesystem::exists(gpkgPath));
 	g3dvtk::ObjectFactory factory;
 	g3dsqlite::Reader reader(&factory);
-	std::unique_ptr<geo3dml::Object> object(reader.LoadFile(gpkgPath, true));
+	std::unique_ptr<geo3dml::Object> object(reader.LoadFile(gpkgPath));
 	ASSERT_NE(object, nullptr) << reader.Error();
 	geo3dml::Project* project = dynamic_cast<geo3dml::Project*>(object.get());
 	ASSERT_NE(project, nullptr);

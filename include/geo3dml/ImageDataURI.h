@@ -13,8 +13,12 @@ namespace geo3dml {
 		static bool IsRemote(const std::string& uri);
 		/// @brief 是否为data URI（不区分大小写）。
 		static bool IsDataURI(const std::string& uri);
-		/// @brief 是否带URI scheme（如data:、http:、gpkg-texture:），据此区别于相对文件路径与Windows盘符路径。
-		static bool HasScheme(const std::string& uri);
+		/// @brief 是否为Geo3DML的GeoPackage扩展使用的纹理URI（不区分大小写）。
+		static bool IsG3dGpkgTexture(const std::string& uri);
+		/// @brief 取Geo3DML的GeoPackage扩展使用的纹理URI的Scheme（含末尾的分号）。
+		static std::string GetG3dGpkgTextureSchemeName();
+		/// @brief 是否带在线数据的URI scheme（如data:、http:）。返回false表示路径为本地文件。
+		static bool HasOnlineScheme(const std::string& uri);
 		/// @brief 按文件扩展名推断图片MIME类型；未知扩展名返回application/octet-stream。
 		static std::string MimeTypeFromExtension(const std::string& path);
 		/// @brief 按图片MIME类型推断文件扩展名（含点，如.png）；未知类型返回.bin。

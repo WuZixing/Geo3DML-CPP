@@ -53,13 +53,12 @@ namespace g3dsqlite {
 			return quoted;
 		}
 
-		const char* const TextureURIPrefix = "gpkg-texture:";
-		const size_t TextureURIPrefixLength = 13;
+		const size_t TextureURIPrefixLength = geo3dml::ImageDataURI::GetG3dGpkgTextureSchemeName().size();
 
 		void RewriteTextureURI(geo3dml::Texture& texture, StyleStore& styles,
 			std::map<std::string, std::string>& materializedTextures) {
 			const std::string& uri = texture.GetImageURI();
-			if (uri.compare(0, TextureURIPrefixLength, TextureURIPrefix) != 0) {
+			if (!geo3dml::ImageDataURI::IsG3dGpkgTexture(uri)) {
 				return;
 			}
 			std::string textureId = uri.substr(TextureURIPrefixLength);
@@ -440,7 +439,7 @@ namespace g3dsqlite {
 		delete impl_;
 	}
 
-	geo3dml::Object* Reader::LoadFile(const std::string& filePath, bool materializeEmbeddedTextures) {
+	geo3dml::Object* Reader::LoadFile(const std::string& filePath) {
 		impl_->ok = true;
 		impl_->error.clear();
 		impl_->container = std::make_shared<Container>();
@@ -495,9 +494,7 @@ namespace g3dsqlite {
 			delete project;
 			return nullptr;
 		}
-		if (materializeEmbeddedTextures) {
-			impl_->MaterializeEmbeddedTextures(project);
-		}
+		impl_->MaterializeEmbeddedTextures(project);
 		project->BindFeatureClassesToLayers(impl_->factory);
 		return project;
 	}

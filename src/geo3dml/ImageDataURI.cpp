@@ -22,8 +22,7 @@ namespace geo3dml {
 		}
 
 		bool IsSchemeChar(char c) {
-			return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-				|| c == '+' || c == '-' || c == '.';
+			return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 		}
 
 		std::string LowerString(const std::string& text) {
@@ -43,22 +42,21 @@ namespace geo3dml {
 	bool ImageDataURI::IsDataURI(const std::string& uri) {
 		return StartsWithIgnoreCase(uri, "data:");
 	}
+	
+	bool ImageDataURI::IsG3dGpkgTexture(const std::string& uri) {
+		return StartsWithIgnoreCase(uri, GetG3dGpkgTextureSchemeName().c_str());
+	}
 
-	bool ImageDataURI::HasScheme(const std::string& uri) {
-		if (uri.empty() || !((uri[0] >= 'a' && uri[0] <= 'z') || (uri[0] >= 'A' && uri[0] <= 'Z'))) {
+	std::string ImageDataURI::GetG3dGpkgTextureSchemeName() {
+		return "gpkg-texture:";
+	}
+
+	bool ImageDataURI::HasOnlineScheme(const std::string& uri) {
+		if (uri.empty()) {
 			return false;
 		}
-		size_t count = 0;
-		for (char c : uri) {
-			if (c == ':') {
-				return count >= 2;
-			}
-			if (!IsSchemeChar(c)) {
-				return false;
-			}
-			++count;
-		}
-		return false;
+        // gpkg-texture 是 GeoPackage 扩展中用于纹理的scheme，也视为透传的路径。
+		return IsRemote(uri) || IsDataURI(uri) || IsG3dGpkgTexture(uri);
 	}
 
 	std::string ImageDataURI::MimeTypeFromExtension(const std::string& path) {

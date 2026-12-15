@@ -597,7 +597,7 @@ namespace {
 		EXPECT_EQ(internalURI.compare(0, 13, "gpkg-texture:"), 0);
 
 		g3dsqlite::Reader materializeReader(&factory_);
-		std::unique_ptr<geo3dml::Object> materializedObject(materializeReader.LoadFile(gpkgPath, true));
+		std::unique_ptr<geo3dml::Object> materializedObject(materializeReader.LoadFile(gpkgPath));
 		ASSERT_NE(materializedObject, nullptr) << materializeReader.Error();
 		geo3dml::Project* materializedProject = dynamic_cast<geo3dml::Project*>(materializedObject.get());
 		ASSERT_NE(materializedProject, nullptr);
