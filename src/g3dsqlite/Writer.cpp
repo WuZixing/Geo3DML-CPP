@@ -259,10 +259,7 @@ namespace g3dsqlite {
 			return true;
 		}
 
-		bool BuildIndexes(const WriteOptions& options) {
-			if (!options.buildSpatialIndex) {
-				return true;
-			}
+		bool BuildIndexes() {
 			for (const std::string& tableName : featureTableNames) {
 				if (!indexes.BuildFeatureTableIndex(tableName)) {
 					return false;
@@ -346,7 +343,7 @@ namespace g3dsqlite {
 				}
 			}
 			if (success) {
-				success = impl_->BuildIndexes(options) && transaction.Commit();
+				success = impl_->BuildIndexes() && transaction.Commit();
 			}
 		}
 		return impl_->Finish(success, filePath);
@@ -366,7 +363,7 @@ namespace g3dsqlite {
 			success = transaction.IsActive()
 				&& impl_->WriteModelContent(const_cast<geo3dml::Model&>(model), "", 0, 0, options)
 				&& impl_->WriteModelRelations(const_cast<geo3dml::Model&>(model))
-				&& impl_->BuildIndexes(options)
+				&& impl_->BuildIndexes()
 				&& transaction.Commit();
 		}
 		return impl_->Finish(success, filePath);

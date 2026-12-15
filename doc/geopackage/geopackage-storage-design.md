@@ -1,6 +1,6 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.14.8
+版本：v0.14.9
 日期：2026-12-13
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
@@ -835,7 +835,7 @@ SQLite RTree模块支持3-5维，为g3d_shape建立三维索引：
 CREATE VIRTUAL TABLE rtree_g3d_shape_bbox USING rtree(id, minx, maxx, miny, maxy, minz, maxz);
 ```
 
-注册于geo3dml_3d扩展（scope=write-only），触发器维护，float32同样外扩+精确复核（复核g3d_shape的double包络列）。Writer选项控制是否建立（默认建立）。
+注册于geo3dml_3d扩展（scope=write-only），触发器维护，float32同样外扩+精确复核（复核g3d_shape的double包络列）。Writer端一律建立。
 
 ### 12.3 内容包络维护
 
@@ -872,7 +872,6 @@ namespace g3dsqlite {
     /// GeoPackage写入选项。
     struct WriteOptions {
         int chunkThresholdMB = 32;          ///< 属性值BLOB分块阈值
-        bool buildSpatialIndex = true;      ///< 建立RTree索引
         bool previewGeometry = false;       ///< 为TIN/MultiTIN写降级预览几何（MULTIPOLYGON Z）
         std::string sourceDirectory;        ///< 纹理相对路径解析基准
         g3dxml::SchemaVersion schemaVersion = g3dxml::Schema_2_x; ///< 源数据标准版本（元数据与样式序列化用）
@@ -956,7 +955,7 @@ namespace g3dsqlite {
 | # | 项 | 实现 | 说明 |
 |---|---|---|---|
 | 1 | 合规校验器 | Validator（src/g3dsqlite） | 15.1清单全部10项检查，收集全部问题不短路；含要素表登记、扩展完整性、跨表引用与ID唯一性、value_count一致性、几何BLOB自洽与Requirement 152、1.4触发器组与包络覆盖、RTE一致性 |
-| 2 | XML↔GeoPackage互转命令行 | g3dconvert（src/tool，选项Build_Geo3DML_CPP_Tools） | xml2gpkg（标准版本探测/选项、索引/预览开关）、gpkg2xml（纹理导出与URI还原、标准版本取自g3d_info）、validate三个子命令 |
+| 2 | XML↔GeoPackage互转命令行 | g3dconvert（src/tool，选项Build_Geo3DML_CPP_Tools） | xml2gpkg（标准版本探测/选项、预览开关）、gpkg2xml（纹理导出与URI还原、标准版本取自g3d_info）、validate三个子命令 |
 | 3 | 导出模块 | XMLExport（src/g3dsqlite） | GeoPackage→Geo3DML XML：内嵌纹理导出为XML同目录文件，gpkg-texture URI还原为导出文件名 |
 | 4 | 往返测试与样例 | test_validator.cpp、test_writer_reader.cpp扩展、data/example-1.gpkg | XML→GeoPackage→对象、GeoPackage→XML→对象双向往返（含example-1真实数据与纹理）；example-1转换样例（--schema-version 2.0，源数据为v1/v2混合命名空间） |
 
@@ -974,7 +973,7 @@ namespace g3dsqlite {
 | 6 | 属性场value_count与几何元素数一致；采样目标合法；分块行与chunked标志自洽 |
 | 7 | 几何BLOB的wkbType/计数自洽；索引包络覆盖实际几何 |
 | 8 | RTE登记与映射行一致；g3d_style/g3d_texture已登记contents |
-| 9 | RTree触发器为1.4版本：update5/update6/update7齐全，无弃用的update1/update3 |
+| 9 | 要素表二维RTree与1.4触发器组齐全（update5/update6/update7，无弃用的update1/update3），contents维护触发器齐全；g3d_shape三维RTree与维护触发器齐全 |
 | 10 | 空几何编码符合Requirement 152（空标志、无包络、空Point为NaN坐标） |
 
 ### 15.2 往返保真规则

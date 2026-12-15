@@ -24,7 +24,6 @@ namespace {
 			<< "  g3dconvert validate <input.gpkg>\n"
 			<< "\nxml2gpkg选项:\n"
 			<< "  --schema-version <1.0|2.0|2.x>  源数据标准版本（缺省按文件命名空间探测）\n"
-			<< "  --no-index                      不建立空间索引\n"
 			<< "  --preview                       为TIN/MultiTIN写降级预览几何\n"
 			<< "  --chunk-threshold-mb <N>        属性值BLOB分块阈值（缺省32）\n";
 	}
@@ -67,8 +66,6 @@ namespace {
 					std::cerr << "非法的标准版本：" << argv[i] << std::endl;
 					return 1;
 				}
-			} else if (argument == "--no-index") {
-				options.buildSpatialIndex = false;
 			} else if (argument == "--preview") {
 				options.previewGeometry = true;
 			} else if (argument == "--chunk-threshold-mb" && i + 1 < argc) {

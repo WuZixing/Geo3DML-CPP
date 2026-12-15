@@ -148,6 +148,36 @@ namespace {
 		EXPECT_NE(validator.Error().find("chunked"), std::string::npos);
 	}
 
+	TEST_F(ValidatorTest, MissingFeatureIndexFails) {
+		WriteValidProject();
+		ASSERT_TRUE(Tamper("DROP TABLE rtree_fc_points_1_geom;"));
+		g3dsqlite::Container container;
+		ASSERT_TRUE(container.Open(filePath_, true)) << container.Error();
+		g3dsqlite::Validator validator(container);
+		EXPECT_FALSE(validator.Validate());
+		EXPECT_NE(validator.Error().find("二维RTree"), std::string::npos);
+	}
+
+	TEST_F(ValidatorTest, MissingShapeIndexFails) {
+		WriteValidProject();
+		ASSERT_TRUE(Tamper("DROP TABLE rtree_g3d_shape_bbox;"));
+		g3dsqlite::Container container;
+		ASSERT_TRUE(container.Open(filePath_, true)) << container.Error();
+		g3dsqlite::Validator validator(container);
+		EXPECT_FALSE(validator.Validate());
+		EXPECT_NE(validator.Error().find("三维RTree"), std::string::npos);
+	}
+
+	TEST_F(ValidatorTest, MissingContentsTriggerFails) {
+		WriteValidProject();
+		ASSERT_TRUE(Tamper("DROP TRIGGER fc_points_1_contents_update;"));
+		g3dsqlite::Container container;
+		ASSERT_TRUE(container.Open(filePath_, true)) << container.Error();
+		g3dsqlite::Validator validator(container);
+		EXPECT_FALSE(validator.Validate());
+		EXPECT_NE(validator.Error().find("contents维护触发器"), std::string::npos);
+	}
+
 	TEST_F(ValidatorTest, DuplicateFeatureIdAcrossTablesFails) {
 		WriteValidProject();
 		ASSERT_TRUE(Tamper("UPDATE fc_tin_2 SET g3d_id = 'feature-validate-point';"));

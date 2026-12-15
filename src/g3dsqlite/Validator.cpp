@@ -609,6 +609,7 @@ namespace g3dsqlite {
 		for (const std::string& tableName : FeatureTableNames()) {
 			std::string rtree = "rtree_" + tableName + "_geom";
 			if (!TableExists(rtree)) {
+				AddIssue("索引", "要素表缺少二维RTree索引：" + rtree);
 				continue;
 			}
 			const char* requiredSuffixes[] = { "insert", "update2", "update4", "update5", "update6", "update7", "delete" };
@@ -619,6 +620,12 @@ namespace g3dsqlite {
 			}
 			if (TriggerExists(rtree + "_update1") || TriggerExists(rtree + "_update3")) {
 				AddIssue("索引", "存在已弃用触发器（update1/update3）：" + rtree);
+			}
+			const char* contentsSuffixes[] = { "insert", "update", "delete" };
+			for (const char* suffix : contentsSuffixes) {
+				if (!TriggerExists(tableName + "_contents_" + suffix)) {
+					AddIssue("索引", "缺少contents维护触发器：" + tableName + "_contents_" + suffix);
+				}
 			}
 			SQLiteStatement statement;
 			if (!container_.Connection().Prepare(
@@ -645,7 +652,17 @@ namespace g3dsqlite {
 				step = statement.Step();
 			}
 		}
-		if (TableExists("rtree_g3d_shape_bbox") && TableExists("g3d_shape")) {
+		if (TableExists("g3d_shape")) {
+			if (!TableExists("rtree_g3d_shape_bbox")) {
+				AddIssue("索引", "g3d_shape缺少三维RTree索引：rtree_g3d_shape_bbox");
+				return true;
+			}
+			const char* shapeTriggerSuffixes[] = { "insert", "update", "update_empty", "delete" };
+			for (const char* suffix : shapeTriggerSuffixes) {
+				if (!TriggerExists(std::string("rtree_g3d_shape_bbox_") + suffix)) {
+					AddIssue("索引", "缺少三维索引维护触发器：rtree_g3d_shape_bbox_" + std::string(suffix));
+				}
+			}
 			SQLiteStatement statement;
 			if (!container_.Connection().Prepare(
 				"SELECT r.id, r.minx, r.maxx, r.miny, r.maxy, r.minz, r.maxz, s.min_x, s.max_x, s.min_y, s.max_y, s.min_z, s.max_z"
