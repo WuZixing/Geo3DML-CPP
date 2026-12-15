@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include <g3dxml/XMLLayerWriter.h>
-#include <g3dxml/ImageDataURI.h>
+#include <geo3dml/ImageDataURI.h>
 #include <geo3dml/DefaultObjectFactory.h>
 #include <geo3dml/Layer.h>
 #include <geo3dml/FeatureTypeStyle.h>
@@ -90,7 +90,7 @@ TEST(XMLLayerWriterTest, RemoteURLKeptVerbatim) {
 }
 
 TEST(XMLLayerWriterTest, DataURIPassedThrough) {
-	std::string dataURI = g3dxml::ImageDataURI::Build("image/png", "abc");
+	std::string dataURI = geo3dml::ImageDataURI::Build("image/png", "abc");
 	geo3dml::PBRMaterial material;
 	geo3dml::Texture texture;
 	texture.SetImageURI(dataURI);

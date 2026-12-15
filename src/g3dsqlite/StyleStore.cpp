@@ -8,7 +8,7 @@
 #include <geo3dml/PointSymbolizer.h>
 #include <geo3dml/SurfaceSymbolizer.h>
 #include <geo3dml/Texture.h>
-#include <g3dxml/ImageDataURI.h>
+#include <geo3dml/ImageDataURI.h>
 #include <g3dxml/XMLStyleIO.h>
 #include <cstdio>
 #include <filesystem>
@@ -313,9 +313,9 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 				textureRowId = cached->second.second;
 				return true;
 			}
-			if (g3dxml::ImageDataURI::IsDataURI(originalUri)) {
+			if (geo3dml::ImageDataURI::IsDataURI(originalUri)) {
 				std::string mime;
-				if (!g3dxml::ImageDataURI::Parse(originalUri, mime, data)) {
+				if (!geo3dml::ImageDataURI::Parse(originalUri, mime, data)) {
 					SetStatus(false, "纹理data URI解析失败");
 					return false;
 				}
@@ -331,7 +331,7 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 					return false;
 				}
 				data.assign(std::istreambuf_iterator<char>(imageFile), std::istreambuf_iterator<char>());
-				contentType = texture.GetImageMime().empty() ? g3dxml::ImageDataURI::MimeTypeFromExtension(originalUri) : texture.GetImageMime();
+				contentType = texture.GetImageMime().empty() ? geo3dml::ImageDataURI::MimeTypeFromExtension(originalUri) : texture.GetImageMime();
 			}
 		} else if (!texture.IsGBSymbolEmpty()) {
 			const geo3dml::GBSymbol& symbol = texture.GetGBSymbol();

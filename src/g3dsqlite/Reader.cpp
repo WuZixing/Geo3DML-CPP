@@ -30,7 +30,7 @@
 #include <geo3dml/SurfaceSymbolizer.h>
 #include <geo3dml/Symbolizer.h>
 #include <geo3dml/Texture.h>
-#include <g3dxml/ImageDataURI.h>
+#include <geo3dml/ImageDataURI.h>
 #include <map>
 #include <memory>
 #include <string>
@@ -72,7 +72,7 @@ namespace g3dsqlite {
 			if (!styles.ReadTextureByG3dId(textureId, record) || record.data.empty()) {
 				return;
 			}
-			std::string dataURI = g3dxml::ImageDataURI::Build(record.contentType, record.data);
+			std::string dataURI = geo3dml::ImageDataURI::Build(record.contentType, record.data);
 			materializedTextures[textureId] = dataURI;
 			texture.SetImageURI(dataURI);
 		}

@@ -126,7 +126,7 @@ if(USE_G3DVTK_LIBRARIES)
     COMMAND ${CMAKE_COMMAND}
       -D TARGET_FILE=$<TARGET_FILE:Geo3DVTKUnitTest>
       -D DEST_DIR=$<TARGET_FILE_DIR:Geo3DVTKUnitTest>
-      -D SEARCH_DIRECTORIES=${VTK_PREFIX_PATH}/bin
+      -D "SEARCH_DIRECTORIES=${VTK_PREFIX_PATH}/bin;${VTK_PREFIX_PATH}/bin/$<CONFIG>"
       -P ${PROJECT_SOURCE_DIR}/src/cmake/CopyRuntimeDependencies.cmake
   )
   gtest_discover_tests(Geo3DVTKUnitTest PROPERTIES TIMEOUT 60)

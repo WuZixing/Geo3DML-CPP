@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace g3dxml {
+namespace geo3dml {
 
 	/// @brief 图片data URI（RFC 2397）的构造、解析与URI分类。
 	/// 本地图片文件内嵌为data URI；网络URL与已内嵌的data URI原样透传。
@@ -17,6 +17,8 @@ namespace g3dxml {
 		static bool HasScheme(const std::string& uri);
 		/// @brief 按文件扩展名推断图片MIME类型；未知扩展名返回application/octet-stream。
 		static std::string MimeTypeFromExtension(const std::string& path);
+		/// @brief 按图片MIME类型推断文件扩展名（含点，如.png）；未知类型返回.bin。
+		static std::string ExtensionFromMimeType(const std::string& mime);
 		/// @brief 构造data URI：data:&lt;mime&gt;;base64,&lt;Base64(bytes)&gt;。mime为空时用application/octet-stream。
 		static std::string Build(const std::string& mime, const std::string& bytes);
 		/// @brief 解析base64编码的data URI，输出MIME与解码字节。非data URI、非base64或格式非法时返回false。

@@ -1,5 +1,5 @@
 #include <g3dxml/XMLLayerWriter.h>
-#include <g3dxml/ImageDataURI.h>
+#include <geo3dml/ImageDataURI.h>
 #include <geo3dml/StyleRuleEqualTo.h>
 #include <geo3dml/FeatureTypeStyle.h>
 
@@ -10,11 +10,11 @@ namespace {
 	/// 计算纹理图片在XML中的URI：带scheme者（data:、http:、gpkg-texture:等）原样透传，本地文件内嵌为data URI。
 	bool ImageURIForOutput(const geo3dml::Texture& tex, std::string& uri, std::string& error) {
 		const std::string& original = tex.GetImageURI();
-		if (ImageDataURI::HasScheme(original)) {
+		if (geo3dml::ImageDataURI::HasScheme(original)) {
 			uri = original;
 			return true;
 		}
-		return ImageDataURI::FromLocalFile(original, tex.GetImageMime(), uri, error);
+		return geo3dml::ImageDataURI::FromLocalFile(original, tex.GetImageMime(), uri, error);
 	}
 
 }

@@ -1,5 +1,5 @@
 #include <g3dxml/XMLMaterialReader.h>
-#include <g3dxml/ImageDataURI.h>
+#include <geo3dml/ImageDataURI.h>
 #include <libxml/xmlreader.h>
 #include <geo3dml/Utils.h>
 
@@ -165,7 +165,7 @@ bool XMLMaterialReader::ReadTexture(xmlTextReaderPtr reader, const std::string& 
 			if (geo3dml::IsiEqual(localName, "ImageURI") || geo3dml::IsiEqual(localName, "URI")) {
 				std::string imageURI;
 				if (XMLReaderHelper::TextNode(reader, localName, imageURI)) {
-					if (ImageDataURI::HasScheme(imageURI)) {
+					if (geo3dml::ImageDataURI::HasScheme(imageURI)) {
 						texture.SetImageURI(imageURI);
 					} else if (XMLReaderHelper::IsRelativePath(imageURI)) {
 						xmlDocPtr doc = xmlTextReaderCurrentDoc(reader);

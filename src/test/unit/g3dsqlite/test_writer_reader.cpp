@@ -3,7 +3,7 @@
 #include <g3dsqlite/Reader.h>
 #include <g3dsqlite/Writer.h>
 #include <g3dxml/XMLReader.h>
-#include <g3dxml/ImageDataURI.h>
+#include <geo3dml/ImageDataURI.h>
 #include <geo3dml/DefaultObjectFactory.h>
 #include <geo3dml/Feature.h>
 #include <geo3dml/FeatureClass.h>
@@ -605,7 +605,7 @@ namespace {
 		ASSERT_FALSE(materializedURI.empty());
 		EXPECT_EQ(materializedURI.compare(0, 5, "data:"), 0);
 		std::string textureMime, textureBytes;
-		EXPECT_TRUE(g3dxml::ImageDataURI::Parse(materializedURI, textureMime, textureBytes));
+		EXPECT_TRUE(geo3dml::ImageDataURI::Parse(materializedURI, textureMime, textureBytes));
 		EXPECT_GT(textureBytes.size(), 0u);
 	}
 }

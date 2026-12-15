@@ -15,11 +15,13 @@
 #include <g3dvtk/TruncatedRegularGrid.h>
 #include <g3dvtk/ObjectFactory.h>
 #include <g3dvtk/ColorMap.h>
+#include <geo3dml/ImageDataURI.h>
 #include <vtkActor2D.h>
 #include <vtkDataSetMapper.h>
 #include <vtkImageReader2.h>
 #include <vtkImageReader2Factory.h>
 #include <vtkImageToStructuredGrid.h>
+#include <vtkMemoryResourceStream.h>
 #include <vtkOpenGLActor.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -394,9 +396,25 @@ void Actor::ConfigByMaterial(const geo3dml::PBRMaterial& m, vtkProperty* p) cons
 	if (baseTex.IsValid() && !baseTex.IsImageEmpty()) {
 		vtkNew<vtkImageReader2Factory> readerFactory;
 		vtkSmartPointer<vtkImageReader2> texImage;
-		texImage.TakeReference(readerFactory->CreateImageReader2(baseTex.GetImageURI().c_str()));
+		const std::string& imageURI = baseTex.GetImageURI();
+		if (geo3dml::ImageDataURI::IsDataURI(imageURI)) {
+			std::string mime, bytes;
+			if (geo3dml::ImageDataURI::Parse(imageURI, mime, bytes)) {
+				std::string extension = geo3dml::ImageDataURI::ExtensionFromMimeType(mime);
+				texImage.TakeReference(readerFactory->CreateImageReader2FromExtension(extension.c_str()));
+				if (texImage.Get() != nullptr) {
+					vtkNew<vtkMemoryResourceStream> stream;
+					stream->SetBuffer(std::move(bytes));
+					texImage->SetStream(stream);
+				}
+			}
+		} else if (!geo3dml::ImageDataURI::HasScheme(imageURI)) {
+			texImage.TakeReference(readerFactory->CreateImageReader2(imageURI.c_str()));
+			if (texImage.Get() != nullptr) {
+				texImage->SetFileName(imageURI.c_str());
+			}
+		}
 		if (texImage.Get() != nullptr) {
-			texImage->SetFileName(baseTex.GetImageURI().c_str());
 			texImage->Update();
 			if (texImage->GetErrorCode() != 0) {
 				return;

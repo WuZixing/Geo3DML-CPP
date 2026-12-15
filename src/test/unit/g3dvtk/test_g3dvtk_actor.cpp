@@ -8,10 +8,12 @@
 #include <geo3dml/SurfaceSymbolizer.h>
 #include <geo3dml/PBRMaterial.h>
 #include <geo3dml/Texture.h>
+#include <geo3dml/ImageDataURI.h>
 #include <vtkActor.h>
 #include <vtkProperty.h>
 #include <vtkTexture.h>
 #include "../TestEnv.h"
+#include <fstream>
 
 namespace {
 	geo3dml::CuboidVolume* BuildCuboid(g3dvtk::ObjectFactory& factory) {
@@ -147,4 +149,67 @@ TEST(G3DVTKActorTest, MakeSymbolizerCoversVolumesAndMultiTIN) {
 	EXPECT_NE(dynamic_cast<geo3dml::SurfaceSymbolizer*>(multiTINSym), nullptr);
 	delete multiTINSym;
 	delete multiTIN;
+}
+
+TEST(G3DVTKActorTest, DataURITextureBecomesVTKTexture) {
+	std::filesystem::path imagePath = g3dtest::DataDir() / "example-1" / "example.png";
+	std::ifstream imageFile(imagePath, std::ios::binary);
+	ASSERT_TRUE(imageFile.is_open());
+	std::string bytes((std::istreambuf_iterator<char>(imageFile)), std::istreambuf_iterator<char>());
+	std::string dataURI = geo3dml::ImageDataURI::Build("image/png", bytes);
+
+	g3dvtk::ObjectFactory factory;
+	geo3dml::TIN* tin = BuildTIN(factory);
+	geo3dml::SurfaceSymbolizer symbolizer;
+	geo3dml::PBRMaterial material;
+	geo3dml::Texture texture;
+	texture.SetImageURI(dataURI);
+	material.SetBaseTexture(texture);
+	symbolizer.SetFrontMaterial(material);
+	g3dvtk::Actor actor;
+	actor.BindGeometry(nullptr, tin, &symbolizer);
+	vtkActor* vtkActorInstance = vtkActor::SafeDownCast(actor.GetVTKProp());
+	ASSERT_NE(vtkActorInstance, nullptr);
+	EXPECT_NE(vtkActorInstance->GetProperty()->GetTexture("texture0"), nullptr);
+	delete tin;
+}
+
+TEST(G3DVTKActorTest, CorruptDataURIFallsBackToColor) {
+	g3dvtk::ObjectFactory factory;
+	geo3dml::TIN* tin = BuildTIN(factory);
+	geo3dml::SurfaceSymbolizer symbolizer;
+	geo3dml::PBRMaterial material;
+	material.SetBaseColor(geo3dml::Color(0.0, 1.0, 0.0, 1.0));
+	geo3dml::Texture texture;
+	texture.SetImageURI("data:image/png;base64,!!!not-base64!!!");
+	material.SetBaseTexture(texture);
+	symbolizer.SetFrontMaterial(material);
+	g3dvtk::Actor actor;
+	actor.BindGeometry(nullptr, tin, &symbolizer);
+	vtkActor* vtkActorInstance = vtkActor::SafeDownCast(actor.GetVTKProp());
+	ASSERT_NE(vtkActorInstance, nullptr);
+	vtkProperty* property = vtkActorInstance->GetProperty();
+	EXPECT_NEAR(property->GetColor()[1], 1.0, 0.005);
+	EXPECT_EQ(property->GetTexture("texture0"), nullptr);
+	delete tin;
+}
+
+TEST(G3DVTKActorTest, NetworkURLFallsBackToColor) {
+	g3dvtk::ObjectFactory factory;
+	geo3dml::TIN* tin = BuildTIN(factory);
+	geo3dml::SurfaceSymbolizer symbolizer;
+	geo3dml::PBRMaterial material;
+	material.SetBaseColor(geo3dml::Color(0.0, 1.0, 0.0, 1.0));
+	geo3dml::Texture texture;
+	texture.SetImageURI("https://example.com/textures/rock.png");
+	material.SetBaseTexture(texture);
+	symbolizer.SetFrontMaterial(material);
+	g3dvtk::Actor actor;
+	actor.BindGeometry(nullptr, tin, &symbolizer);
+	vtkActor* vtkActorInstance = vtkActor::SafeDownCast(actor.GetVTKProp());
+	ASSERT_NE(vtkActorInstance, nullptr);
+	vtkProperty* property = vtkActorInstance->GetProperty();
+	EXPECT_NEAR(property->GetColor()[1], 1.0, 0.005);
+	EXPECT_EQ(property->GetTexture("texture0"), nullptr);
+	delete tin;
 }

@@ -1,10 +1,10 @@
 // UTF-8编码
-#include <g3dxml/ImageDataURI.h>
+#include <geo3dml/ImageDataURI.h>
 #include <geo3dml/Base64.h>
 #include <filesystem>
 #include <fstream>
 
-namespace g3dxml {
+namespace geo3dml {
 
 	namespace {
 
@@ -71,9 +71,19 @@ namespace g3dxml {
 		return "application/octet-stream";
 	}
 
+	std::string ImageDataURI::ExtensionFromMimeType(const std::string& mime) {
+		std::string lowered = LowerString(mime);
+		if (lowered == "image/png") return ".png";
+		if (lowered == "image/jpeg" || lowered == "image/jpg") return ".jpg";
+		if (lowered == "image/gif") return ".gif";
+		if (lowered == "image/bmp") return ".bmp";
+		if (lowered == "image/tiff") return ".tif";
+		return ".bin";
+	}
+
 	std::string ImageDataURI::Build(const std::string& mime, const std::string& bytes) {
 		std::string mediaType = mime.empty() ? "application/octet-stream" : mime;
-		return "data:" + mediaType + ";base64," + geo3dml::Base64::Encode(bytes.data(), static_cast<int>(bytes.size()));
+		return "data:" + mediaType + ";base64," + Base64::Encode(bytes.data(), static_cast<int>(bytes.size()));
 	}
 
 	bool ImageDataURI::Parse(const std::string& uri, std::string& mime, std::string& bytes) {
@@ -92,7 +102,7 @@ namespace g3dxml {
 		}
 		size_t semicolonPos = header.find(';');
 		mime = header.substr(0, semicolonPos);
-		return geo3dml::Base64::Decode(uri.substr(commaPos + 1), bytes);
+		return Base64::Decode(uri.substr(commaPos + 1), bytes);
 	}
 
 	bool ImageDataURI::FromLocalFile(const std::string& path, const std::string& mime, std::string& dataURI, std::string& error) {
