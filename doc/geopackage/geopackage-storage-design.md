@@ -1,6 +1,6 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.14.6
+版本：v0.14.7
 日期：2026-12-13
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
@@ -493,7 +493,6 @@ CREATE TABLE g3d_shape (
   srs_id INTEGER REFERENCES gpkg_spatial_ref_sys(srs_id),
   params TEXT,
   shape BLOB,
-  compressed INTEGER NOT NULL DEFAULT 0,
   min_x DOUBLE, min_y DOUBLE, min_z DOUBLE,
   max_x DOUBLE, max_y DOUBLE, max_z DOUBLE,
   UNIQUE(feature_table, feature_fid)
@@ -502,7 +501,7 @@ CREATE TABLE g3d_shape (
 
 kind取值：Point、LineString、MultiPoint、MultiLineString、Annotation、TIN、MultiTIN、CornerPointGrid、CuboidVolume、TetrahedronVolume、TriangularPrismVolume、TruncatedRegularGrid、RectifiedGrid（与ObjectFactory几何类型名一致）。
 
-shape列存储Geo3DML标准WKB扩展格式字节流（见8.4），整段存于单一BLOB，不分块；compressed=1表示该字节流经zlib压缩，读取时先解压再按WKB解析。核心类型行shape为NULL。
+shape列存储Geo3DML标准WKB扩展格式字节流（见8.4），整段存于单一BLOB，不分块，一律经zlib压缩，读取时先解压再按WKB解析。核心类型行shape为NULL。
 
 ### 8.3 Standard GeoPackage Binary（核心类型）
 
@@ -554,7 +553,7 @@ GP头布局（小端）：
 
 （4）读取与权威性：BLOB为权威存储；解码为SDK几何对象是有损视图（SDK API无邻接存储、用位置索引，显式IndexNo/NeighborList被丢弃）。导出XML时，字节拷贝路径可将BLOB直接Base64编码还原原嵌入流；合成路径自SDK对象重新生成文本或base64。
 
-（5）压缩：属容器级包装，非标准编码的一部分。compressed=1表示shape字节流经zlib压缩。标准WKB每记录含5字节头及IndexNo/邻接表，体积大于紧凑私有编码（TIN顶点38B、三角形33B、四面体41B）；CornerPointGrid体元反而更小（71B，存Pillar位置）。重复头部可压缩性高，默认启用zlib。
+（5）压缩：属容器级包装，非标准编码的一部分。shape字节流一律经zlib压缩。标准WKB每记录含5字节头及IndexNo/邻接表，体积大于紧凑私有编码（TIN顶点38B、三角形33B、四面体41B）；CornerPointGrid体元反而更小（71B，存Pillar位置）。重复头部可压缩性高。
 
 ### 8.5 params（JSON，TEXT列）
 
@@ -607,7 +606,6 @@ CREATE TABLE g3d_property_values (
   property_field_id INTEGER NOT NULL UNIQUE REFERENCES g3d_property_field(id) ON DELETE CASCADE,
   value_count INTEGER NOT NULL,
   encoding TEXT NOT NULL CHECK (encoding IN ('f64','i32','u8','text')),
-  compressed INTEGER NOT NULL DEFAULT 0,
   chunked INTEGER NOT NULL DEFAULT 0,
   "values" BLOB
 );
@@ -625,7 +623,7 @@ CREATE TABLE g3d_property_values_chunk (
 
 1. 一个几何对象可挂多个属性场（Vertex/Edge/Face/Voxel各一），target_shape_g3d_id指向g3d_shape.g3d_id（即Geometry的gml:id），与ShapeProperty.TargetShape语义一致。
 2. 值采用列式存储：每字段一行。百万级体元的属性场不产生百万行记录。
-3. 值数组整段存于BLOB；编码后（如启用压缩则为压缩后）BLOB超过阈值（默认32MB，Writer可配）时切分为固定大小块写入g3d_property_values_chunk，values置NULL、chunked=1；读取时按chunk_no升序拼接后再解压/解码。值数组随几何元素数线性增长，分块规避SQLite单BLOB默认1GB上限并支持分段读取。
+3. 值数组整段存于BLOB；zlib压缩后BLOB超过阈值（默认32MB，Writer可配）时切分为固定大小块写入g3d_property_values_chunk，values置NULL、chunked=1；读取时按chunk_no升序拼接后再解压/解码。值数组随几何元素数线性增长，分块规避SQLite单BLOB默认1GB上限并支持分段读取。
 4. 字段定义完整保留Field语义（含Uom、Definition、NoData），version_no/version_timestamp保留属性场版本信息。
 5. NoData哨兵值按原值存入数组，不转NULL。
 
@@ -638,7 +636,7 @@ CREATE TABLE g3d_property_values_chunk (
 | 3 | Boolean | u8 | uint8[count]，0/1 |
 | 4 | Text/Category | text | uint32 offsets[count+1] + UTF-8字节串；第i个值为字节区间[offsets[i], offsets[i+1])；空串为等值偏移 |
 
-compressed=1时values列为上述字节流的zlib压缩结果。chunked=1时values列为NULL，字节流分块存于g3d_property_values_chunk，读取时按chunk_no升序拼接后再解压/解码（见9.2）。
+values列一律为上述字节流的zlib压缩结果。chunked=1时values列为NULL，压缩字节流分块存于g3d_property_values_chunk，读取时按chunk_no升序拼接后再解压/解码（见9.2）。
 
 ### 9.4 一致性约束（读写层校验）
 
@@ -862,7 +860,7 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 
 1. 打开容器：校验application_id、必备表、geo3dml_3d扩展注册与g3d_info版本；不支持的版本报错。
 2. 轻量枚举：读g3d_project/g3d_model/g3d_feature_class/g3d_map/g3d_layer，支持不加载几何的目录式浏览。
-3. 按需加载：要素属性行→Feature对象；几何按kind分派（核心→GP二进制解码；扩展→标准WKB解码，按compressed解压）；经ObjectFactory创建几何实例（与g3dxml一致，支持g3dvtk工厂）。
+3. 按需加载：要素属性行→Feature对象；几何按kind分派（核心→GP二进制解码；扩展→标准WKB解码，先解压再解析）；经ObjectFactory创建几何实例（与g3dxml一致，支持g3dvtk工厂）。
 4. 属性场懒加载：首次GetProperty时拼接分块（如chunked）、解压并解码值数组。
 5. 样式：解析style_xml片段，纹理按gpkg-texture URI从g3d_texture供给；重建Map/Layer/Style后BindFeatureClassesToLayers。
 6. 元数据：从gpkg_metadata XML片段重建ProjectMetadata/ModelMetadata。
@@ -873,7 +871,6 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 namespace g3dsqlite {
     /// GeoPackage写入选项。
     struct WriteOptions {
-        bool compressBlobs = true;          ///< 几何与属性值BLOB启用zlib压缩
         int chunkThresholdMB = 32;          ///< 属性值BLOB分块阈值
         bool buildSpatialIndex = true;      ///< 建立RTree索引
         bool embedTextures = true;          ///< 内嵌纹理图片
@@ -960,7 +957,7 @@ namespace g3dsqlite {
 | # | 项 | 实现 | 说明 |
 |---|---|---|---|
 | 1 | 合规校验器 | Validator（src/g3dsqlite） | 15.1清单全部10项检查，收集全部问题不短路；含要素表登记、扩展完整性、跨表引用与ID唯一性、value_count一致性、几何BLOB自洽与Requirement 152、1.4触发器组与包络覆盖、RTE一致性 |
-| 2 | XML↔GeoPackage互转命令行 | g3dconvert（src/tool，选项Build_Geo3DML_CPP_Tools） | xml2gpkg（标准版本探测/选项、压缩/索引/纹理/预览开关）、gpkg2xml（纹理导出与URI还原、标准版本取自g3d_info）、validate三个子命令 |
+| 2 | XML↔GeoPackage互转命令行 | g3dconvert（src/tool，选项Build_Geo3DML_CPP_Tools） | xml2gpkg（标准版本探测/选项、索引/纹理/预览开关）、gpkg2xml（纹理导出与URI还原、标准版本取自g3d_info）、validate三个子命令 |
 | 3 | 导出模块 | XMLExport（src/g3dsqlite） | GeoPackage→Geo3DML XML：内嵌纹理导出为XML同目录文件，gpkg-texture URI还原为导出文件名 |
 | 4 | 往返测试与样例 | test_validator.cpp、test_writer_reader.cpp扩展、data/example-1.gpkg | XML→GeoPackage→对象、GeoPackage→XML→对象双向往返（含example-1真实数据与纹理）；example-1转换样例（--schema-version 2.0，源数据为v1/v2混合命名空间） |
 

@@ -15,8 +15,7 @@ namespace g3dsqlite {
 
 	/// @brief 属性值BLOB写入选项（容器级包装）。
 	struct PropertyWriteOptions {
-		bool compressBlobs = true;	///< 对值数组字节流启用zlib压缩。
-		int chunkThresholdMB = 32;	///< 编码后（如启用压缩则为压缩后）BLOB超过该阈值时分块存储。
+		int chunkThresholdMB = 32;	///< zlib压缩后BLOB超过该阈值时分块存储。
 	};
 
 	/// @brief g3d_property行记录。

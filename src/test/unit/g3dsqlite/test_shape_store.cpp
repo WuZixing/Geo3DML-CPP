@@ -63,8 +63,8 @@ namespace {
 		ASSERT_TRUE(codec.Encode(tin.get(), expectedBytes)) << codec.Error();
 
 		std::int64_t shapeRowId = 0;
-		ASSERT_TRUE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, g3dsqlite::ShapeWriteOptions(), shapeRowId)) << store.Error();
-		EXPECT_EQ(QueryInt("SELECT compressed FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
+		ASSERT_TRUE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, shapeRowId)) << store.Error();
+		EXPECT_EQ(QueryInt("SELECT (substr(shape, 1, 1) = X'78') FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
 		EXPECT_EQ(QueryInt("SELECT min_x FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 0);
 		EXPECT_EQ(QueryInt("SELECT max_y FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
 		std::string readBytes;
@@ -80,17 +80,15 @@ namespace {
 		EXPECT_DOUBLE_EQ(record.bounds.max.x, 1);
 	}
 
-	TEST_F(ShapeStoreTest, WriteShapeWithoutCompression) {
+	TEST_F(ShapeStoreTest, SmallShapeStillCompressed) {
 		g3dsqlite::ShapeStore store(container_);
 		ASSERT_TRUE(store.EnsureSchema()) << store.Error();
 		std::unique_ptr<geo3dml::TIN> tin(factory_.NewTIN());
-		tin->SetID("tin-raw");
+		tin->SetID("tin-small");
 		tin->AppendVertex(0, 0, 0);
-		g3dsqlite::ShapeWriteOptions options;
-		options.compressBlobs = false;
 		std::int64_t shapeRowId = 0;
-		ASSERT_TRUE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, options, shapeRowId)) << store.Error();
-		EXPECT_EQ(QueryInt("SELECT compressed FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 0);
+		ASSERT_TRUE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, shapeRowId)) << store.Error();
+		EXPECT_EQ(QueryInt("SELECT (substr(shape, 1, 1) = X'78') FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
 		std::string readBytes;
 		ASSERT_TRUE(store.ReadShapeBytes(shapeRowId, readBytes)) << store.Error();
 		EXPECT_EQ(static_cast<unsigned char>(readBytes[0]), 1);
@@ -104,10 +102,8 @@ namespace {
 		for (int i = 0; i < 480000; ++i) {
 			tin->AppendVertex(i, i * 0.5, i * 0.25);
 		}
-		g3dsqlite::ShapeWriteOptions options;
-		options.compressBlobs = false;
 		std::int64_t shapeRowId = 0;
-		ASSERT_TRUE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, options, shapeRowId)) << store.Error();
+		ASSERT_TRUE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, shapeRowId)) << store.Error();
 		EXPECT_EQ(QueryInt("SELECT shape IS NULL FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 0);
 		std::string readBytes;
 		ASSERT_TRUE(store.ReadShapeBytes(shapeRowId, readBytes)) << store.Error();
@@ -126,11 +122,9 @@ namespace {
 		g3dsqlite::Geo3DMLWKBCodec codec;
 		std::string originalBytes;
 		ASSERT_TRUE(codec.Encode(tin.get(), originalBytes)) << codec.Error();
-		g3dsqlite::ShapeWriteOptions options;
-		options.compressBlobs = false;
 		std::int64_t shapeRowId = 0;
 		ASSERT_TRUE(store.WriteShapeBytes("tin-copy", "TIN", originalBytes.data(), static_cast<int>(originalBytes.size()),
-			"", tin->GetMinimumBoundingRectangle(), "fc_tin_1", 1, 4326, options, shapeRowId)) << store.Error();
+			"", tin->GetMinimumBoundingRectangle(), "fc_tin_1", 1, 4326, shapeRowId)) << store.Error();
 		std::string readBytes;
 		ASSERT_TRUE(store.ReadShapeBytes(shapeRowId, readBytes)) << store.Error();
 		EXPECT_EQ(readBytes, originalBytes);
@@ -143,7 +137,7 @@ namespace {
 		point->SetID("point-1");
 		point->SetPosition(1, 2, 3);
 		std::int64_t shapeRowId = 0;
-		ASSERT_TRUE(store.WriteShape(point.get(), "fc_point_1", 1, 4326, g3dsqlite::ShapeWriteOptions(), shapeRowId)) << store.Error();
+		ASSERT_TRUE(store.WriteShape(point.get(), "fc_point_1", 1, 4326, shapeRowId)) << store.Error();
 		EXPECT_EQ(QueryInt("SELECT shape IS NULL FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
 		EXPECT_EQ(QueryInt("SELECT kind = 'Point' FROM g3d_shape WHERE id = " + std::to_string(shapeRowId) + ";"), 1);
 		std::string readBytes;
@@ -161,7 +155,7 @@ namespace {
 		annotation->SetLabelOfPointAt(0, "标注\"一\"");
 		annotation->SetLabelOfPointAt(1, "标注二\n换行");
 		std::int64_t shapeRowId = 0;
-		ASSERT_TRUE(store.WriteShape(annotation.get(), "fc_anno_1", 1, 4326, g3dsqlite::ShapeWriteOptions(), shapeRowId)) << store.Error();
+		ASSERT_TRUE(store.WriteShape(annotation.get(), "fc_anno_1", 1, 4326, shapeRowId)) << store.Error();
 		g3dsqlite::ShapeRecord record;
 		ASSERT_TRUE(store.ReadShapeRecord(shapeRowId, record)) << store.Error();
 		EXPECT_EQ(record.kind, "Annotation");
@@ -179,7 +173,7 @@ namespace {
 			geo3dml::Point3D(100, 200, 300), geo3dml::Vector3D(10, 0, 0), geo3dml::Vector3D(0, 20, 0), geo3dml::Vector3D(0, 0, 30), 5, 6, 7, 1, 2, 3));
 		grid->SetID("grid-1");
 		std::int64_t shapeRowId = 0;
-		ASSERT_TRUE(store.WriteShape(grid.get(), "fc_grid_1", 1, 4326, g3dsqlite::ShapeWriteOptions(), shapeRowId)) << store.Error();
+		ASSERT_TRUE(store.WriteShape(grid.get(), "fc_grid_1", 1, 4326, shapeRowId)) << store.Error();
 		g3dsqlite::ShapeRecord record;
 		ASSERT_TRUE(store.ReadShapeRecord(shapeRowId, record)) << store.Error();
 		EXPECT_EQ(record.kind, "RectifiedGrid");
@@ -204,7 +198,7 @@ namespace {
 		std::unique_ptr<geo3dml::TIN> tin(factory_.NewTIN());
 		tin->SetID("");
 		std::int64_t shapeRowId = 0;
-		EXPECT_FALSE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, g3dsqlite::ShapeWriteOptions(), shapeRowId));
+		EXPECT_FALSE(store.WriteShape(tin.get(), "fc_tin_1", 1, 4326, shapeRowId));
 	}
 
 	TEST(ShapeParamsTest, RejectsMalformedJSON) {

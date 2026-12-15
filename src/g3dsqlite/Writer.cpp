@@ -171,10 +171,7 @@ namespace g3dsqlite {
 				return false;
 			}
 			featureTableNames.push_back(tableName);
-			ShapeWriteOptions shapeOptions;
-			shapeOptions.compressBlobs = options.compressBlobs;
 			PropertyWriteOptions propertyOptions;
-			propertyOptions.compressBlobs = options.compressBlobs;
 			propertyOptions.chunkThresholdMB = options.chunkThresholdMB;
 			int featureCount = featureClass.GetFeatureCount();
 			for (int i = 0; i < featureCount; ++i) {
@@ -202,7 +199,7 @@ namespace g3dsqlite {
 					continue;
 				}
 				std::int64_t shapeRowId = 0;
-				if (!shapes.WriteShape(geometry, tableName, fid, srsId, shapeOptions, shapeRowId)) {
+				if (!shapes.WriteShape(geometry, tableName, fid, srsId, shapeRowId)) {
 					return false;
 				}
 				const geo3dml::ShapeProperty::SamplingTarget targets[] = {

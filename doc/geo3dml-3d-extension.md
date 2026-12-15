@@ -1,6 +1,6 @@
 # geo3dml_3d GeoPackage扩展规范
 
-版本：v1.0.10
+版本：v1.0.11
 日期：2026-12-13
 扩展版本：1.0（记录于g3d_info.extension_version）
 
@@ -373,7 +373,6 @@ CREATE TABLE g3d_shape (
   srs_id INTEGER REFERENCES gpkg_spatial_ref_sys(srs_id),
   params TEXT,
   shape BLOB,
-  compressed INTEGER NOT NULL DEFAULT 0,
   min_x DOUBLE, min_y DOUBLE, min_z DOUBLE,
   max_x DOUBLE, max_y DOUBLE, max_z DOUBLE,
   UNIQUE(feature_table, feature_fid)
@@ -382,7 +381,7 @@ CREATE TABLE g3d_shape (
 
 kind取值：Point、LineString、MultiPoint、MultiLineString、Annotation、TIN、MultiTIN、CornerPointGrid、CuboidVolume、TetrahedronVolume、TriangularPrismVolume、TruncatedRegularGrid、RectifiedGrid（与Geo3DML SDK ObjectFactory几何类型名一致）。
 
-shape列存储Geo3DML标准WKB扩展格式字节流（见第7章），整段存于单一BLOB，不分块；compressed=1表示该字节流经zlib压缩，读取时先解压再按WKB解析。核心类型行shape为NULL。
+shape列存储Geo3DML标准WKB扩展格式字节流（见第7章），整段存于单一BLOB，不分块，一律经zlib压缩，读取时先解压再按WKB解析。核心类型行shape为NULL。
 
 ### 6.9 属性场表
 
@@ -419,7 +418,6 @@ CREATE TABLE g3d_property_values (
   property_field_id INTEGER NOT NULL UNIQUE REFERENCES g3d_property_field(id) ON DELETE CASCADE,
   value_count INTEGER NOT NULL,
   encoding TEXT NOT NULL CHECK (encoding IN ('f64','i32','u8','text')),
-  compressed INTEGER NOT NULL DEFAULT 0,
   chunked INTEGER NOT NULL DEFAULT 0,
   "values" BLOB
 );
@@ -437,7 +435,7 @@ CREATE TABLE g3d_property_values_chunk (
 
 1. 一个几何对象可挂多个属性场（Vertex/Edge/Face/Voxel各一），target_shape_g3d_id指向g3d_shape.g3d_id（即Geometry的gml:id），与ShapeProperty.TargetShape语义一致。
 2. 值采用列式存储：每字段一行。百万级体元的属性场不产生百万行记录。
-3. 值数组整段存于BLOB；编码后（如启用压缩则为压缩后）BLOB超过阈值（默认32MB，写入端可配）时切分为固定大小块写入g3d_property_values_chunk，values置NULL、chunked=1；读取时按chunk_no升序拼接后再解压/解码。值数组随几何元素数线性增长，分块规避SQLite单BLOB默认1GB上限并支持分段读取。
+3. 值数组整段存于BLOB；zlib压缩后BLOB超过阈值（默认32MB，写入端可配）时切分为固定大小块写入g3d_property_values_chunk，values置NULL、chunked=1；读取时按chunk_no升序拼接后再解压/解码。值数组随几何元素数线性增长，分块规避SQLite单BLOB默认1GB上限并支持分段读取。
 4. 字段定义完整保留Field语义（含Uom、Definition、NoData），version_no/version_timestamp保留属性场版本信息。
 5. NoData哨兵值按原值存入数组，不转NULL。
 
@@ -618,7 +616,7 @@ TruncatedRegularGrid的平面网格参数已含于WKB载荷（WKBGeoTruncatedReg
 
 ### 7.5 压缩
 
-压缩属容器级包装，非标准编码的一部分。compressed=1表示shape字节流经zlib（RFC 1950）压缩，读取时先解压再按WKB解析。标准WKB每记录含5字节头及IndexNo/邻接表，重复头部可压缩性高，写入端默认启用zlib。
+压缩属容器级包装，非标准编码的一部分。shape字节流一律经zlib（RFC 1950）压缩，读取时先解压再按WKB解析。标准WKB每记录含5字节头及IndexNo/邻接表，重复头部可压缩性高。
 
 ### 7.6 可选二维预览几何
 
@@ -635,7 +633,7 @@ TruncatedRegularGrid的平面网格参数已含于WKB载荷（WKBGeoTruncatedReg
 | 3 | Boolean | u8 | uint8[count]，0/1 |
 | 4 | Text/Category | text | uint32 offsets[count+1] + UTF-8字节串；第i个值为字节区间[offsets[i], offsets[i+1])；空串为等值偏移 |
 
-compressed=1时values列为上述字节流的zlib压缩结果。chunked=1时values列为NULL，字节流分块存于g3d_property_values_chunk，读取时按chunk_no升序拼接后再解压/解码（见6.9）。
+values列一律为上述字节流的zlib压缩结果。chunked=1时values列为NULL，压缩字节流分块存于g3d_property_values_chunk，读取时按chunk_no升序拼接后再解压/解码（见6.9）。
 
 ### 8.2 一致性约束（读写层校验）
 

@@ -21,14 +21,13 @@ CREATE TABLE IF NOT EXISTS g3d_shape (
   srs_id INTEGER REFERENCES gpkg_spatial_ref_sys(srs_id),
   params TEXT,
   shape BLOB,
-  compressed INTEGER NOT NULL DEFAULT 0,
   min_x DOUBLE, min_y DOUBLE, min_z DOUBLE,
   max_x DOUBLE, max_y DOUBLE, max_z DOUBLE,
   UNIQUE(feature_table, feature_fid)
 );
 )SQL";
 
-		const char* const RecordColumns = "id, g3d_id, feature_table, feature_fid, kind, srs_id, params, compressed, min_x, min_y, min_z, max_x, max_y, max_z";
+		const char* const RecordColumns = "id, g3d_id, feature_table, feature_fid, kind, srs_id, params, min_x, min_y, min_z, max_x, max_y, max_z";
 
 		bool BindBounds(SQLiteStatement& statement, int startIndex, const geo3dml::Box3D& bounds) {
 			if (bounds.IsEmpty()) {
@@ -60,7 +59,7 @@ CREATE TABLE IF NOT EXISTS g3d_shape (
 	}
 
 	bool ShapeStore::WriteShape(const geo3dml::Geometry* geometry, const std::string& featureTable, std::int64_t featureFid,
-		int srsId, const ShapeWriteOptions& options, std::int64_t& shapeRowId) {
+		int srsId, std::int64_t& shapeRowId) {
 		SetStatus(true);
 		if (geometry == nullptr) {
 			SetStatus(false, "几何对象为空");
@@ -95,12 +94,12 @@ CREATE TABLE IF NOT EXISTS g3d_shape (
 			}
 		}
 		geo3dml::Box3D bounds = geometry->GetMinimumBoundingRectangle();
-		return InsertShapeRow(geometry->GetID(), kind, params, bounds, featureTable, featureFid, srsId, wkbBytes, options, shapeRowId);
+		return InsertShapeRow(geometry->GetID(), kind, params, bounds, featureTable, featureFid, srsId, wkbBytes, shapeRowId);
 	}
 
 	bool ShapeStore::WriteShapeBytes(const std::string& g3dId, const std::string& kind, const void* wkbBytes, int size, const std::string& params,
 		const geo3dml::Box3D& bounds, const std::string& featureTable, std::int64_t featureFid,
-		int srsId, const ShapeWriteOptions& options, std::int64_t& shapeRowId) {
+		int srsId, std::int64_t& shapeRowId) {
 		SetStatus(true);
 		if (g3dId.empty()) {
 			SetStatus(false, "几何对象ID为空");
@@ -114,25 +113,21 @@ CREATE TABLE IF NOT EXISTS g3d_shape (
 		if (wkbBytes != nullptr && size > 0) {
 			payload.assign(static_cast<const char*>(wkbBytes), static_cast<size_t>(size));
 		}
-		return InsertShapeRow(g3dId, kind, params, bounds, featureTable, featureFid, srsId, payload, options, shapeRowId);
+		return InsertShapeRow(g3dId, kind, params, bounds, featureTable, featureFid, srsId, payload, shapeRowId);
 	}
 
 	bool ShapeStore::InsertShapeRow(const std::string& g3dId, const std::string& kind, const std::string& params,
 		const geo3dml::Box3D& bounds, const std::string& featureTable, std::int64_t featureFid, int srsId,
-		const std::string& payload, const ShapeWriteOptions& options, std::int64_t& shapeRowId) {
-		std::string stored = payload;
-		bool compressed = false;
-		if (!stored.empty() && options.compressBlobs) {
-			std::string compressedBytes;
-			if (!BlobCompression::Compress(stored.data(), static_cast<int>(stored.size()), compressedBytes)) {
+		const std::string& payload, std::int64_t& shapeRowId) {
+		std::string stored;
+		if (!payload.empty()) {
+			if (!BlobCompression::Compress(payload.data(), static_cast<int>(payload.size()), stored)) {
 				SetStatus(false, "几何BLOB压缩失败");
 				return false;
 			}
-			stored.swap(compressedBytes);
-			compressed = true;
 		}
 		SQLiteStatement statement;
-		if (!container_.Connection().Prepare("INSERT INTO g3d_shape (g3d_id, feature_table, feature_fid, kind, srs_id, params, shape, compressed, min_x, min_y, min_z, max_x, max_y, max_z) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", statement)) {
+		if (!container_.Connection().Prepare("INSERT INTO g3d_shape (g3d_id, feature_table, feature_fid, kind, srs_id, params, shape, min_x, min_y, min_z, max_x, max_y, max_z) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", statement)) {
 			SetStatus(false, "预编译g3d_shape插入语句失败：" + container_.Connection().Error());
 			return false;
 		}
@@ -143,8 +138,7 @@ CREATE TABLE IF NOT EXISTS g3d_shape (
 			&& statement.BindInt(5, srsId)
 			&& (params.empty() ? statement.BindNull(6) : statement.BindText(6, params))
 			&& (stored.empty() ? statement.BindNull(7) : statement.BindBlob(7, stored.data(), static_cast<int>(stored.size())))
-			&& statement.BindInt(8, compressed ? 1 : 0)
-			&& BindBounds(statement, 9, bounds);
+			&& BindBounds(statement, 8, bounds);
 		if (!bound || statement.Step() != StepResult::Done) {
 			SetStatus(false, "写入g3d_shape失败：" + statement.Error());
 			return false;
@@ -157,7 +151,7 @@ CREATE TABLE IF NOT EXISTS g3d_shape (
 		SetStatus(true);
 		wkbBytes.clear();
 		SQLiteStatement statement;
-		if (!container_.Connection().Prepare("SELECT shape, compressed FROM g3d_shape WHERE id = ?;", statement)) {
+		if (!container_.Connection().Prepare("SELECT shape FROM g3d_shape WHERE id = ?;", statement)) {
 			SetStatus(false, "预编译几何BLOB查询失败：" + container_.Connection().Error());
 			return false;
 		}
@@ -174,13 +168,12 @@ CREATE TABLE IF NOT EXISTS g3d_shape (
 			SetStatus(false, "查询几何BLOB失败：" + statement.Error());
 			return false;
 		}
-		bool compressed = statement.ColumnInt(1) != 0;
 		if (!statement.IsColumnNull(0)) {
 			int size = 0;
 			const void* data = statement.ColumnBlob(0, size);
 			wkbBytes.assign(static_cast<const char*>(data), static_cast<size_t>(size));
 		}
-		if (compressed) {
+		if (!wkbBytes.empty()) {
 			std::string raw;
 			if (!BlobCompression::Decompress(wkbBytes.data(), static_cast<int>(wkbBytes.size()), raw)) {
 				SetStatus(false, "几何BLOB解压失败");
@@ -199,13 +192,12 @@ CREATE TABLE IF NOT EXISTS g3d_shape (
 		record.kind = statement.ColumnText(4);
 		record.srsId = statement.IsColumnNull(5) ? 0 : statement.ColumnInt(5);
 		record.params = statement.IsColumnNull(6) ? std::string() : statement.ColumnText(6);
-		record.compressed = statement.ColumnInt(7) != 0;
-		if (statement.IsColumnNull(8) || statement.IsColumnNull(11)) {
+		if (statement.IsColumnNull(7) || statement.IsColumnNull(10)) {
 			record.bounds = geo3dml::Box3D();
 		} else {
 			record.bounds = geo3dml::Box3D(
-				geo3dml::Point3D(statement.ColumnDouble(8), statement.ColumnDouble(9), statement.ColumnDouble(10)),
-				geo3dml::Point3D(statement.ColumnDouble(11), statement.ColumnDouble(12), statement.ColumnDouble(13)));
+				geo3dml::Point3D(statement.ColumnDouble(7), statement.ColumnDouble(8), statement.ColumnDouble(9)),
+				geo3dml::Point3D(statement.ColumnDouble(10), statement.ColumnDouble(11), statement.ColumnDouble(12)));
 		}
 		return true;
 	}

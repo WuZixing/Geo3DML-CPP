@@ -24,7 +24,6 @@ namespace {
 			<< "  g3dconvert validate <input.gpkg>\n"
 			<< "\nxml2gpkg选项:\n"
 			<< "  --schema-version <1.0|2.0|2.x>  源数据标准版本（缺省按文件命名空间探测）\n"
-			<< "  --no-compress                   不启用BLOB压缩\n"
 			<< "  --no-index                      不建立空间索引\n"
 			<< "  --no-embed-textures             不内嵌纹理图片\n"
 			<< "  --preview                       为TIN/MultiTIN写降级预览几何\n"
@@ -69,8 +68,6 @@ namespace {
 					std::cerr << "非法的标准版本：" << argv[i] << std::endl;
 					return 1;
 				}
-			} else if (argument == "--no-compress") {
-				options.compressBlobs = false;
 			} else if (argument == "--no-index") {
 				options.buildSpatialIndex = false;
 			} else if (argument == "--no-embed-textures") {

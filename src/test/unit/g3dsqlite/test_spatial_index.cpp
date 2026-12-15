@@ -139,7 +139,7 @@ namespace {
 		tin->AppendVertex(0, 10, -30);
 		tin->AppendTriangle(0, 1, 2);
 		std::int64_t shapeRowId = 0;
-		ASSERT_TRUE(shapes.WriteShape(tin.get(), "fc_tin_idx", 1, 4326, g3dsqlite::ShapeWriteOptions(), shapeRowId)) << shapes.Error();
+		ASSERT_TRUE(shapes.WriteShape(tin.get(), "fc_tin_idx", 1, 4326, shapeRowId)) << shapes.Error();
 
 		g3dsqlite::SpatialIndexBuilder builder(container_);
 		ASSERT_TRUE(builder.BuildShapeIndex()) << builder.Error();

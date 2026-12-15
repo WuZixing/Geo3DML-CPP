@@ -10,11 +10,6 @@
 
 namespace g3dsqlite {
 
-	/// @brief 几何BLOB写入选项（容器级包装）。
-	struct ShapeWriteOptions {
-		bool compressBlobs = true;	///< 对WKB字节流启用zlib压缩。
-	};
-
 	/// @brief g3d_shape行记录（几何注册信息）。
 	struct ShapeRecord {
 		std::int64_t rowId = 0;
@@ -24,7 +19,6 @@ namespace g3dsqlite {
 		std::string kind;
 		int srsId = 0;
 		std::string params;
-		bool compressed = false;
 		geo3dml::Box3D bounds;
 	};
 
@@ -42,15 +36,15 @@ namespace g3dsqlite {
 		/// 核心类型与RectifiedGrid不产生WKB载荷；Annotation与RectifiedGrid生成params。
 		/// @param geometry 几何对象。须有非空ID（g3d_id）。
 		bool WriteShape(const geo3dml::Geometry* geometry, const std::string& featureTable, std::int64_t featureFid,
-			int srsId, const ShapeWriteOptions& options, std::int64_t& shapeRowId);
+			int srsId, std::int64_t& shapeRowId);
 
 		/// @brief 字节拷贝路径：原样存储WKB字节流（自base64Binary模式XML导入或自其它GeoPackage复制）。
 		/// @param g3dId 几何对象的gml:id原始字符串。
 		bool WriteShapeBytes(const std::string& g3dId, const std::string& kind, const void* wkbBytes, int size, const std::string& params,
 			const geo3dml::Box3D& bounds, const std::string& featureTable, std::int64_t featureFid,
-			int srsId, const ShapeWriteOptions& options, std::int64_t& shapeRowId);
+			int srsId, std::int64_t& shapeRowId);
 
-		/// @brief 读取几何WKB字节流（按compressed解压）。核心类型行返回空字节流。
+		/// @brief 读取几何WKB字节流（先解压）。核心类型行返回空字节流。
 		bool ReadShapeBytes(std::int64_t shapeRowId, std::string& wkbBytes);
 		/// @brief 按要素表与fid查询几何注册行。不存在时返回true且record.rowId为0。
 		bool FindShapeByFeature(const std::string& featureTable, std::int64_t featureFid, ShapeRecord& record);
@@ -63,7 +57,7 @@ namespace g3dsqlite {
 	private:
 		bool InsertShapeRow(const std::string& g3dId, const std::string& kind, const std::string& params,
 			const geo3dml::Box3D& bounds, const std::string& featureTable, std::int64_t featureFid, int srsId,
-			const std::string& payload, const ShapeWriteOptions& options, std::int64_t& shapeRowId);
+			const std::string& payload, std::int64_t& shapeRowId);
 		bool ReadRecordColumns(const SQLiteStatement& statement, ShapeRecord& record);
 		void SetStatus(bool isOK, const std::string& message = "");
 

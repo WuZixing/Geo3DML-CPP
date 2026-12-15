@@ -40,7 +40,6 @@ CREATE TABLE IF NOT EXISTS g3d_property_values (
   property_field_id INTEGER NOT NULL UNIQUE REFERENCES g3d_property_field(id) ON DELETE CASCADE,
   value_count INTEGER NOT NULL,
   encoding TEXT NOT NULL CHECK (encoding IN ('f64','i32','u8','text')),
-  compressed INTEGER NOT NULL DEFAULT 0,
   chunked INTEGER NOT NULL DEFAULT 0,
   "values" BLOB
 );
@@ -241,29 +240,24 @@ CREATE TABLE IF NOT EXISTS g3d_property_values_chunk (
 			if (!EncodeFieldValues(property, i, field, expectedCount, encoding, blob)) {
 				return false;
 			}
-			bool compressed = false;
-			if (options.compressBlobs) {
-				std::string compressedBlob;
-				if (!BlobCompression::Compress(blob.data(), static_cast<int>(blob.size()), compressedBlob)) {
-					SetStatus(false, "属性值数组压缩失败");
-					return false;
-				}
-				blob.swap(compressedBlob);
-				compressed = true;
+			std::string compressedBlob;
+			if (!BlobCompression::Compress(blob.data(), static_cast<int>(blob.size()), compressedBlob)) {
+				SetStatus(false, "属性值数组压缩失败");
+				return false;
 			}
+			blob.swap(compressedBlob);
 			int thresholdMB = std::max(1, options.chunkThresholdMB);
 			bool chunked = static_cast<std::int64_t>(blob.size()) > static_cast<std::int64_t>(thresholdMB) * 1024 * 1024;
 			SQLiteStatement valuesStatement;
-			if (!container_.Connection().Prepare("INSERT INTO g3d_property_values (property_field_id, value_count, encoding, compressed, chunked, \"values\") VALUES (?, ?, ?, ?, ?, ?);", valuesStatement)) {
+			if (!container_.Connection().Prepare("INSERT INTO g3d_property_values (property_field_id, value_count, encoding, chunked, \"values\") VALUES (?, ?, ?, ?, ?);", valuesStatement)) {
 				SetStatus(false, "预编译g3d_property_values插入语句失败：" + container_.Connection().Error());
 				return false;
 			}
 			bound = valuesStatement.BindInt64(1, fieldRowId)
 				&& valuesStatement.BindInt(2, expectedCount)
 				&& valuesStatement.BindText(3, encoding)
-				&& valuesStatement.BindInt(4, compressed ? 1 : 0)
-				&& valuesStatement.BindInt(5, chunked ? 1 : 0)
-				&& (chunked ? valuesStatement.BindNull(6) : valuesStatement.BindBlob(6, blob.data(), static_cast<int>(blob.size())));
+				&& valuesStatement.BindInt(4, chunked ? 1 : 0)
+				&& (chunked ? valuesStatement.BindNull(5) : valuesStatement.BindBlob(5, blob.data(), static_cast<int>(blob.size())));
 			if (!bound || valuesStatement.Step() != StepResult::Done) {
 				SetStatus(false, "写入g3d_property_values失败：" + valuesStatement.Error());
 				return false;
@@ -474,7 +468,7 @@ CREATE TABLE IF NOT EXISTS g3d_property_values_chunk (
 		}
 		SQLiteStatement statement;
 		if (!container_.Connection().Prepare(
-			"SELECT f.field_index, v.value_count, v.encoding, v.compressed, v.chunked, v.\"values\", v.id"
+			"SELECT f.field_index, v.value_count, v.encoding, v.chunked, v.\"values\", v.id"
 			" FROM g3d_property_values v JOIN g3d_property_field f ON f.id = v.property_field_id"
 			" WHERE f.property_id = ? ORDER BY f.field_index;", statement)) {
 			SetStatus(false, "预编译属性值查询失败：" + container_.Connection().Error());
@@ -489,22 +483,21 @@ CREATE TABLE IF NOT EXISTS g3d_property_values_chunk (
 			int fieldIndex = statement.ColumnInt(0);
 			int valueCount = statement.ColumnInt(1);
 			std::string encoding = statement.ColumnText(2);
-			bool compressed = statement.ColumnInt(3) != 0;
-			bool chunked = statement.ColumnInt(4) != 0;
+			bool chunked = statement.ColumnInt(3) != 0;
 			std::string blob;
 			if (chunked) {
-				if (!ReadValueChunks(statement.ColumnInt64(6), blob)) {
+				if (!ReadValueChunks(statement.ColumnInt64(5), blob)) {
 					return false;
 				}
-			} else if (!statement.IsColumnNull(5)) {
+			} else if (!statement.IsColumnNull(4)) {
 				int size = 0;
-				const void* data = statement.ColumnBlob(5, size);
+				const void* data = statement.ColumnBlob(4, size);
 				blob.assign(static_cast<const char*>(data), static_cast<size_t>(size));
 			}
 			const void* data = blob.data();
 			int size = static_cast<int>(blob.size());
 			std::string raw;
-			if (compressed) {
+			if (!blob.empty()) {
 				if (!BlobCompression::Decompress(data, size, raw)) {
 					SetStatus(false, "属性值数组解压失败");
 					return false;
