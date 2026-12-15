@@ -334,7 +334,7 @@ namespace g3dsqlite {
 						auto written = impl_->writtenStyles.find(style->GetID());
 						if (written == impl_->writtenStyles.end()) {
 							std::int64_t styleRowId = 0;
-							success = impl_->styles.WriteStyle(style, options.schemaVersion, options.sourceDirectory, styleRowId, options.embedTextures);
+							success = impl_->styles.WriteStyle(style, options.schemaVersion, options.sourceDirectory, styleRowId);
 							if (success) {
 								impl_->writtenStyles[style->GetID()] = styleRowId;
 							}

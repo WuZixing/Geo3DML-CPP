@@ -55,11 +55,10 @@ namespace g3dsqlite {
 		/// @brief 创建样式/纹理/场景表并登记扩展、contents与RTE关系。可重复调用。
 		bool EnsureSchema();
 
-		/// @brief 写入样式：内嵌纹理、URI改写、序列化片段。
+		/// @brief 写入样式：内嵌纹理、URI改写、序列化片段。纹理图片读取失败按错误处理。
 		/// @param sourceDirectory 纹理相对路径的解析基准目录（源XML文件目录）。
-		/// @param embedTextures 为false时不内嵌纹理，片段保留原始URI。
 		bool WriteStyle(geo3dml::Style* style, g3dxml::SchemaVersion schemaVersion,
-			const std::string& sourceDirectory, std::int64_t& styleRowId, bool embedTextures = true);
+			const std::string& sourceDirectory, std::int64_t& styleRowId);
 		bool BindLayerStyle(const std::string& layerG3dId, const std::string& styleG3dId, int ordinal);
 		bool WriteSceneStyle(const std::string& projectG3dId, const geo3dml::SceneStyle& sceneStyle);
 

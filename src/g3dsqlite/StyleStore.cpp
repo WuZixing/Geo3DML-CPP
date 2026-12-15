@@ -370,7 +370,7 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 	}
 
 	bool StyleStore::WriteStyle(geo3dml::Style* style, g3dxml::SchemaVersion schemaVersion,
-		const std::string& sourceDirectory, std::int64_t& styleRowId, bool embedTextures) {
+		const std::string& sourceDirectory, std::int64_t& styleRowId) {
 		SetStatus(true);
 		if (!EnsureSchema()) {
 			return false;
@@ -380,9 +380,7 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 			return false;
 		}
 		std::vector<const geo3dml::Texture*> textures;
-		if (embedTextures) {
-			CollectStyleTextures(style, textures);
-		}
+		CollectStyleTextures(style, textures);
 		std::vector<std::pair<std::string, std::int64_t>> embeddedTextures;
 		for (const geo3dml::Texture* texture : textures) {
 			std::string textureG3dId;

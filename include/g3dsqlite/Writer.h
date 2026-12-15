@@ -12,7 +12,6 @@ namespace g3dsqlite {
 	struct WriteOptions {
 		int chunkThresholdMB = 32;		///< 属性值BLOB分块阈值（MB）。
 		bool buildSpatialIndex = true;	///< 建立RTree索引（要素二维与几何三维）。
-		bool embedTextures = true;		///< 内嵌纹理图片并改写URI为gpkg-texture scheme。
 		bool previewGeometry = false;	///< 为TIN/MultiTIN写降级预览几何（MULTIPOLYGON Z）到要素表geom列。
 		std::string sourceDirectory;	///< 纹理相对路径解析基准目录（源XML文件目录）。
 		g3dxml::SchemaVersion schemaVersion = g3dxml::Schema_2_x;	///< 源数据Geo3DML标准版本（元数据与样式序列化用）。

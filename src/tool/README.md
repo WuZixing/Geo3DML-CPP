@@ -16,9 +16,8 @@ g3dconvert validate <input.gpkg>
 |---|---|---|
 | 1 | --schema-version <1.0\|2.0\|2.x> | 源数据标准版本，缺省按文件命名空间探测 |
 | 2 | --no-index | 不建立空间索引 |
-| 3 | --no-embed-textures | 不内嵌纹理图片 |
-| 4 | --preview | 为TIN/MultiTIN写降级预览几何（MULTIPOLYGON Z） |
-| 5 | --chunk-threshold-mb <N> | 属性值BLOB分块阈值，缺省32 |
+| 3 | --preview | 为TIN/MultiTIN写降级预览几何（MULTIPOLYGON Z） |
+| 4 | --chunk-threshold-mb <N> | 属性值BLOB分块阈值，缺省32 |
 
 纹理相对路径以输入XML文件目录为基准解析。工程导出为单个GeoPackage文件；独立模型文件同样支持。
 
