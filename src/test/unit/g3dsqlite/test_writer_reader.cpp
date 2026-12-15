@@ -9,10 +9,14 @@
 #include <geo3dml/FeatureRelation.h>
 #include <geo3dml/FeatureTypeStyle.h>
 #include <geo3dml/FieldValue.h>
+#include <geo3dml/Layer.h>
 #include <geo3dml/Map.h>
 #include <geo3dml/Project.h>
+#include <geo3dml/Style.h>
+#include <geo3dml/StyleRule.h>
 #include <geo3dml/StyleRuleEqualTo.h>
 #include <geo3dml/SurfaceSymbolizer.h>
+#include <geo3dml/Texture.h>
 #include <geo3dml/TIN.h>
 #include <filesystem>
 #include <fstream>
@@ -39,6 +43,29 @@ namespace {
 		std::string filePath_;
 		geo3dml::DefaultObjectFactory factory_;
 	};
+
+	std::string FirstBaseTextureURI(geo3dml::Project* project) {
+		for (int m = 0; m < project->GetMapCount(); ++m) {
+			geo3dml::Map* map = project->GetMapAt(m);
+			for (int l = 0; l < map->GetLayerCount(); ++l) {
+				geo3dml::Layer* layer = map->GetLayerAt(l);
+				for (int s = 0; s < layer->GetStyleCount(); ++s) {
+					geo3dml::Style* style = layer->GetStyleAt(s);
+					for (int r = 0; r < style->GetRuleCount(); ++r) {
+						geo3dml::SurfaceSymbolizer* sym = dynamic_cast<geo3dml::SurfaceSymbolizer*>(style->GetRuleAt(r)->GetSymbolizer());
+						if (sym == nullptr) {
+							continue;
+						}
+						const std::string& uri = sym->GetFrontMaterial().GetBaseTexture().GetImageURI();
+						if (!uri.empty()) {
+							return uri;
+						}
+					}
+				}
+			}
+		}
+		return "";
+	}
 
 	TEST_F(WriterReaderTest, SyntheticProjectRoundTrip) {
 		geo3dml::Project project;
@@ -553,5 +580,31 @@ namespace {
 		}
 		ASSERT_EQ(reloadedProject->GetMapCount(), xmlProject->GetMapCount());
 		std::filesystem::remove_all(exportDir);
+	}
+
+	TEST_F(WriterReaderTest, Example1EmbeddedTextureMaterialization) {
+		std::string gpkgPath = (g3dtest::DataDir() / "example-1.gpkg").string();
+		ASSERT_TRUE(std::filesystem::exists(gpkgPath));
+
+		g3dsqlite::Reader internalReader(&factory_);
+		std::unique_ptr<geo3dml::Object> internalObject(internalReader.LoadFile(gpkgPath));
+		ASSERT_NE(internalObject, nullptr) << internalReader.Error();
+		geo3dml::Project* internalProject = dynamic_cast<geo3dml::Project*>(internalObject.get());
+		ASSERT_NE(internalProject, nullptr);
+		std::string internalURI = FirstBaseTextureURI(internalProject);
+		ASSERT_FALSE(internalURI.empty());
+		EXPECT_EQ(internalURI.compare(0, 13, "gpkg-texture:"), 0);
+
+		g3dsqlite::Reader materializeReader(&factory_);
+		std::unique_ptr<geo3dml::Object> materializedObject(materializeReader.LoadFile(gpkgPath, true));
+		ASSERT_NE(materializedObject, nullptr) << materializeReader.Error();
+		geo3dml::Project* materializedProject = dynamic_cast<geo3dml::Project*>(materializedObject.get());
+		ASSERT_NE(materializedProject, nullptr);
+		std::string materializedURI = FirstBaseTextureURI(materializedProject);
+		ASSERT_FALSE(materializedURI.empty());
+		EXPECT_NE(materializedURI.compare(0, 13, "gpkg-texture:"), 0);
+		std::filesystem::path texturePath = std::filesystem::u8path(materializedURI);
+		EXPECT_TRUE(std::filesystem::exists(texturePath));
+		EXPECT_GT(std::filesystem::file_size(texturePath), 0u);
 	}
 }

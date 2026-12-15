@@ -110,6 +110,10 @@ if(USE_G3DVTK_LIBRARIES)
     GTest::gtest
     GTest::gtest_main
   )
+  if(USE_G3DSQLITE_LIBRARIES)
+    target_sources(Geo3DVTKUnitTest PRIVATE unit/g3dvtk/test_g3dvtk_gpkg_texture.cpp)
+    target_link_libraries(Geo3DVTKUnitTest PRIVATE libG3DSqlite)
+  endif()
   target_compile_definitions(Geo3DVTKUnitTest PRIVATE
     TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
   )
