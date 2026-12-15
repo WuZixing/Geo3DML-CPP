@@ -26,7 +26,6 @@ add_library(libG3DSqlite STATIC
   BuiltinCRSData.h
   MetadataStore.h
   FeatureTableManager.h
-  Base64.h
   BlobCompression.h
   Geo3DMLWKBCodec.h
   Json.h

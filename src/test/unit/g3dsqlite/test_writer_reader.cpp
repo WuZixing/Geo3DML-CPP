@@ -3,6 +3,7 @@
 #include <g3dsqlite/Reader.h>
 #include <g3dsqlite/Writer.h>
 #include <g3dxml/XMLReader.h>
+#include <g3dxml/ImageDataURI.h>
 #include <geo3dml/DefaultObjectFactory.h>
 #include <geo3dml/Feature.h>
 #include <geo3dml/FeatureClass.h>
@@ -489,7 +490,7 @@ namespace {
 		std::string xmlPath = (exportDir / "project.xml").string();
 		std::string errorMessage;
 		ASSERT_TRUE(g3dsqlite::ExportGeoPackageToXML(filePath_, xmlPath, errorMessage)) << errorMessage;
-		EXPECT_TRUE(std::filesystem::exists(exportDir / "rock.png"));
+		EXPECT_FALSE(std::filesystem::exists(exportDir / "rock.png"));
 
 		g3dxml::XMLReader xmlReader(&factory_);
 		std::unique_ptr<geo3dml::Object> reloaded(xmlReader.LoadXMLFile(xmlPath));
@@ -516,7 +517,7 @@ namespace {
 		EXPECT_EQ(reloadedRule->GetValueLiteral(), "feature-export");
 		geo3dml::SurfaceSymbolizer* reloadedSym = dynamic_cast<geo3dml::SurfaceSymbolizer*>(reloadedRule->GetSymbolizer());
 		ASSERT_NE(reloadedSym, nullptr);
-		EXPECT_EQ(std::filesystem::path(reloadedSym->GetFrontMaterial().GetBaseTexture().GetImageURI()).filename().string(), "rock.png");
+		EXPECT_NE(reloadedSym->GetFrontMaterial().GetBaseTexture().GetImageURI().find("data:image/png;base64,"), std::string::npos);
 		std::filesystem::remove_all(exportDir);
 		std::filesystem::remove_all(textureDir);
 	}
@@ -602,9 +603,9 @@ namespace {
 		ASSERT_NE(materializedProject, nullptr);
 		std::string materializedURI = FirstBaseTextureURI(materializedProject);
 		ASSERT_FALSE(materializedURI.empty());
-		EXPECT_NE(materializedURI.compare(0, 13, "gpkg-texture:"), 0);
-		std::filesystem::path texturePath = std::filesystem::u8path(materializedURI);
-		EXPECT_TRUE(std::filesystem::exists(texturePath));
-		EXPECT_GT(std::filesystem::file_size(texturePath), 0u);
+		EXPECT_EQ(materializedURI.compare(0, 5, "data:"), 0);
+		std::string textureMime, textureBytes;
+		EXPECT_TRUE(g3dxml::ImageDataURI::Parse(materializedURI, textureMime, textureBytes));
+		EXPECT_GT(textureBytes.size(), 0u);
 	}
 }

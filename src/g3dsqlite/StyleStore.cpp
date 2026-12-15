@@ -4,13 +4,17 @@
 #include <geo3dml/FeatureTypeStyle.h>
 #include <geo3dml/GeoDiscreteCoverageSymbolizer.h>
 #include <geo3dml/LineSymbolizer.h>
+#include <geo3dml/PBRMaterial.h>
 #include <geo3dml/PointSymbolizer.h>
 #include <geo3dml/SurfaceSymbolizer.h>
 #include <geo3dml/Texture.h>
+#include <g3dxml/ImageDataURI.h>
 #include <g3dxml/XMLStyleIO.h>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <set>
 
 namespace g3dsqlite {
@@ -158,19 +162,8 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 			}
 		}
 
-		std::string ContentTypeFromExtension(const std::string& uri) {
-			std::string extension = std::filesystem::path(uri).extension().string();
-			for (char& c : extension) {
-				if (c >= 'A' && c <= 'Z') {
-					c = static_cast<char>(c - 'A' + 'a');
-				}
-			}
-			if (extension == ".png") return "image/png";
-			if (extension == ".jpg" || extension == ".jpeg") return "image/jpeg";
-			if (extension == ".gif") return "image/gif";
-			if (extension == ".bmp") return "image/bmp";
-			if (extension == ".tif" || extension == ".tiff") return "image/tiff";
-			return "application/octet-stream";
+		std::string TextureCacheKey(const std::string& uri) {
+			return "image:" + std::to_string(std::hash<std::string>{}(uri));
 		}
 
 		std::string ExtensionFromContentType(const std::string& contentType) {
@@ -182,55 +175,58 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 			return ".bin";
 		}
 
-		void CollectMaterialTextures(const geo3dml::PBRMaterial& material, std::vector<const geo3dml::Texture*>& textures) {
+		void VisitMaterialTextures(geo3dml::PBRMaterial& material, const std::function<void(geo3dml::Texture&)>& visit) {
 			if (material.GetBaseTexture().IsValid()) {
-				textures.push_back(&material.GetBaseTexture());
+				geo3dml::Texture texture = material.GetBaseTexture();
+				visit(texture);
+				material.SetBaseTexture(texture);
 			}
 			if (material.GetNormalTexture().IsValid()) {
-				textures.push_back(&material.GetNormalTexture());
+				geo3dml::Texture texture = material.GetNormalTexture();
+				visit(texture);
+				material.SetNormalTexture(texture);
 			}
 			if (material.GetOcclusionTexture().IsValid()) {
-				textures.push_back(&material.GetOcclusionTexture());
+				geo3dml::Texture texture = material.GetOcclusionTexture();
+				visit(texture);
+				material.SetOcclusionTexture(texture);
 			}
 		}
 
-		void CollectSymbolizerTextures(geo3dml::Symbolizer* symbolizer, std::vector<const geo3dml::Texture*>& textures) {
+		void VisitSymbolizerTextures(geo3dml::Symbolizer* symbolizer, const std::function<void(geo3dml::Texture&)>& visit) {
 			if (symbolizer == nullptr) {
 				return;
 			}
 			if (geo3dml::PointSymbolizer* pointSym = dynamic_cast<geo3dml::PointSymbolizer*>(symbolizer)) {
-				CollectMaterialTextures(pointSym->GetMaterial(), textures);
+				geo3dml::PBRMaterial material = pointSym->GetMaterial();
+				VisitMaterialTextures(material, visit);
+				pointSym->SetMaterial(material);
 			} else if (geo3dml::LineSymbolizer* lineSym = dynamic_cast<geo3dml::LineSymbolizer*>(symbolizer)) {
-				CollectMaterialTextures(lineSym->GetMaterial(), textures);
+				geo3dml::PBRMaterial material = lineSym->GetMaterial();
+				VisitMaterialTextures(material, visit);
+				lineSym->SetMaterial(material);
 			} else if (geo3dml::SurfaceSymbolizer* surfaceSym = dynamic_cast<geo3dml::SurfaceSymbolizer*>(symbolizer)) {
-				CollectMaterialTextures(surfaceSym->GetFrontMaterial(), textures);
+				geo3dml::PBRMaterial front = surfaceSym->GetFrontMaterial();
+				VisitMaterialTextures(front, visit);
+				surfaceSym->SetFrontMaterial(front);
 				if (surfaceSym->IsBackRenderEnabled()) {
-					CollectMaterialTextures(surfaceSym->GetBackMaterial(), textures);
+					geo3dml::PBRMaterial back = surfaceSym->GetBackMaterial();
+					VisitMaterialTextures(back, visit);
+					surfaceSym->SetBackMaterial(back);
 				}
 				if (surfaceSym->IsVertexRenderEnabled()) {
-					CollectSymbolizerTextures(surfaceSym->GetVertexSymbolizer(), textures);
+					VisitSymbolizerTextures(surfaceSym->GetVertexSymbolizer(), visit);
 				}
 				if (surfaceSym->IsFrameRenderEnabled()) {
-					CollectSymbolizerTextures(surfaceSym->GetFrameSymbolizer(), textures);
+					VisitSymbolizerTextures(surfaceSym->GetFrameSymbolizer(), visit);
 				}
 			}
 		}
 
-		void CollectStyleTextures(geo3dml::Style* style, std::vector<const geo3dml::Texture*>& textures) {
+		void VisitStyleTextures(geo3dml::Style* style, const std::function<void(geo3dml::Texture&)>& visit) {
 			int ruleCount = style->GetRuleCount();
 			for (int i = 0; i < ruleCount; ++i) {
-				CollectSymbolizerTextures(style->GetRuleAt(i)->GetSymbolizer(), textures);
-			}
-		}
-
-		void ReplaceAll(std::string& text, const std::string& from, const std::string& to) {
-			if (from.empty()) {
-				return;
-			}
-			size_t pos = 0;
-			while ((pos = text.find(from, pos)) != std::string::npos) {
-				text.replace(pos, from.size(), to);
-				pos += to.size();
+				VisitSymbolizerTextures(style->GetRuleAt(i)->GetSymbolizer(), visit);
 			}
 		}
 
@@ -310,24 +306,33 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 		std::string gbCode, gbStrokeColor, gbFillColor;
 		if (!texture.IsImageEmpty()) {
 			originalUri = texture.GetImageURI();
-			cacheKey = "image:" + originalUri;
+			cacheKey = TextureCacheKey(originalUri);
 			auto cached = textureCache_.find(cacheKey);
 			if (cached != textureCache_.end()) {
 				textureG3dId = cached->second.first;
 				textureRowId = cached->second.second;
 				return true;
 			}
-			std::filesystem::path imagePath(originalUri);
-			if (!std::filesystem::exists(imagePath) && !imagePath.is_absolute() && !sourceDirectory.empty()) {
-				imagePath = std::filesystem::path(sourceDirectory) / imagePath;
+			if (g3dxml::ImageDataURI::IsDataURI(originalUri)) {
+				std::string mime;
+				if (!g3dxml::ImageDataURI::Parse(originalUri, mime, data)) {
+					SetStatus(false, "纹理data URI解析失败");
+					return false;
+				}
+				contentType = mime.empty() ? (texture.GetImageMime().empty() ? std::string("application/octet-stream") : texture.GetImageMime()) : mime;
+			} else {
+				std::filesystem::path imagePath(originalUri);
+				if (!std::filesystem::exists(imagePath) && !imagePath.is_absolute() && !sourceDirectory.empty()) {
+					imagePath = std::filesystem::path(sourceDirectory) / imagePath;
+				}
+				std::ifstream imageFile(imagePath, std::ios::binary);
+				if (!imageFile.is_open()) {
+					SetStatus(false, "纹理图片读取失败：" + imagePath.string());
+					return false;
+				}
+				data.assign(std::istreambuf_iterator<char>(imageFile), std::istreambuf_iterator<char>());
+				contentType = texture.GetImageMime().empty() ? g3dxml::ImageDataURI::MimeTypeFromExtension(originalUri) : texture.GetImageMime();
 			}
-			std::ifstream imageFile(imagePath, std::ios::binary);
-			if (!imageFile.is_open()) {
-				SetStatus(false, "纹理图片读取失败：" + imagePath.string());
-				return false;
-			}
-			data.assign(std::istreambuf_iterator<char>(imageFile), std::istreambuf_iterator<char>());
-			contentType = texture.GetImageMime().empty() ? ContentTypeFromExtension(originalUri) : texture.GetImageMime();
 		} else if (!texture.IsGBSymbolEmpty()) {
 			const geo3dml::GBSymbol& symbol = texture.GetGBSymbol();
 			gbCode = symbol.GetCode();
@@ -379,28 +384,52 @@ CREATE TABLE IF NOT EXISTS g3d_light (
 			SetStatus(false, "样式对象为空");
 			return false;
 		}
-		std::vector<const geo3dml::Texture*> textures;
-		CollectStyleTextures(style, textures);
 		std::vector<std::pair<std::string, std::int64_t>> embeddedTextures;
-		for (const geo3dml::Texture* texture : textures) {
+		std::map<std::string, std::string> idToOriginalUri;
+		auto restoreUri = [&](geo3dml::Texture& texture) {
+			if (texture.IsImageEmpty()) {
+				return;
+			}
+			const std::string& uri = texture.GetImageURI();
+			if (uri.compare(0, 13, "gpkg-texture:") == 0) {
+				auto it = idToOriginalUri.find(uri.substr(13));
+				if (it != idToOriginalUri.end()) {
+					texture.SetImageURI(it->second);
+				}
+			}
+		};
+		bool embedOK = true;
+		std::string embedError;
+		VisitStyleTextures(style, [&](geo3dml::Texture& texture) {
+			if (!embedOK) {
+				return;
+			}
 			std::string textureG3dId;
 			std::int64_t textureRowId = 0;
-			if (!EmbedTexture(*texture, sourceDirectory, textureG3dId, textureRowId)) {
-				return false;
+			if (!EmbedTexture(texture, sourceDirectory, textureG3dId, textureRowId)) {
+				embedOK = false;
+				embedError = Error();
+				return;
 			}
 			embeddedTextures.emplace_back(textureG3dId, textureRowId);
+			if (!texture.IsImageEmpty()) {
+				idToOriginalUri[textureG3dId] = texture.GetImageURI();
+				texture.SetImageURI("gpkg-texture:" + textureG3dId);
+			}
+		});
+		if (!embedOK) {
+			VisitStyleTextures(style, restoreUri);
+			SetStatus(false, embedError);
+			return false;
 		}
 		g3dxml::XMLStyleIO styleIO;
 		std::string fragment;
 		if (!styleIO.WriteStyleFragment(style, schemaVersion, fragment)) {
+			VisitStyleTextures(style, restoreUri);
 			SetStatus(false, "生成样式XML片段失败：" + styleIO.Error());
 			return false;
 		}
-		for (const geo3dml::Texture* texture : textures) {
-			if (!texture->IsImageEmpty()) {
-				ReplaceAll(fragment, g3dxml::XMLIO::EscapeXMLText(texture->GetImageURI()), "gpkg-texture:" + textureCache_["image:" + texture->GetImageURI()].first);
-			}
-		}
+		VisitStyleTextures(style, restoreUri);
 		SQLiteStatement statement;
 		if (!container_.Connection().Prepare("INSERT INTO g3d_style (g3d_id, name, style_xml) VALUES (?, ?, ?);", statement)) {
 			SetStatus(false, "预编译g3d_style插入语句失败：" + container_.Connection().Error());

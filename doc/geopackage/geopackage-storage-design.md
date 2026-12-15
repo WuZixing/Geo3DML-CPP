@@ -740,9 +740,9 @@ CREATE TABLE g3d_texture (
 
 wrap_mode取值：Default、Repeat、MirrorRepeat、ClampToEdge、ClampToBorder（与Texture::WrapMode对应）。
 
-写入流程：解析样式中ImageURI→相对路径以源XML文件目录为基准解析→读入图片字节→写入g3d_texture（无gml:id的纹理生成内部g3d_id）→样式片段中URI改写为gpkg-texture:<g3d_id>。图片内嵌后GeoPackage文件完全自包含，消除外挂图片依赖。
+写入流程：解析样式中ImageURI→data URI直接解码取字节；本地路径以源XML文件目录为基准解析→读入图片字节→写入g3d_texture（无gml:id的纹理生成内部g3d_id）→样式片段中URI改写为gpkg-texture:<g3d_id>。图片内嵌后GeoPackage文件完全自包含，消除外挂图片依赖。
 
-导出XML流程：将g3d_texture图片写出为输出XML同目录文件（文件名取original_uri basename或g3d_id），样式片段URI还原为original_uri（无原始URI时用生成的文件名），保证XML方案可继续消费。
+导出XML流程：将g3d_texture图片BLOB编码为data URI写入XML，网络URL原样保留，不产出伴随图片文件。上层应用统一处理从XML与GeoPackage读入的纹理data URI。
 
 ### 11.3 RTE媒体关联
 
@@ -862,7 +862,7 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 2. 轻量枚举：读g3d_project/g3d_model/g3d_feature_class/g3d_map/g3d_layer，支持不加载几何的目录式浏览。
 3. 按需加载：要素属性行→Feature对象；几何按kind分派（核心→GP二进制解码；扩展→标准WKB解码，先解压再解析）；经ObjectFactory创建几何实例（与g3dxml一致，支持g3dvtk工厂）。
 4. 属性场懒加载：首次GetProperty时拼接分块（如chunked）、解压并解码值数组。
-5. 样式：解析style_xml片段，纹理按gpkg-texture URI从g3d_texture供给；重建Map/Layer/Style后BindFeatureClassesToLayers。
+5. 样式：解析style_xml片段，纹理按gpkg-texture URI从g3d_texture供给；可选将内嵌纹理BLOB编码为data URI赋给Texture（materializeEmbeddedTextures），供上层统一处理；重建Map/Layer/Style后BindFeatureClassesToLayers。
 6. 元数据：从gpkg_metadata XML片段重建ProjectMetadata/ModelMetadata。
 
 ### 13.3 API草案（g3dsqlite库）
@@ -944,7 +944,7 @@ namespace g3dsqlite {
 | 1 | Geo3DML WKB编解码 | Geo3DMLWKBCodec、Base64、BlobCompression、ShapeStore、Json/ShapeParams | 标准WKB（9101-9125）合成/解码、MultiTIN集合约定、字节拷贝路径、zlib压缩、g3d_shape注册读写、Annotation/RectifiedGrid params |
 | 2 | 属性场编解码 | PropertyStore、PropertyValueCodec、GeometryElementCount | 列式值数组（f64/i32/u8/text）、大数组分块（g3d_property_values_chunk）、value_count与几何元素数校验（TIN边去重、体元/角点网格/规则网格公式） |
 | 3 | 层级与关系 | HierarchyStore | 工程/模型/地图/图层/要素类登记与读回、反范式列写入、要素关系跨表存在性校验（关系在所有要素写入后统一写入，支持跨模型引用） |
-| 4 | 样式与纹理 | g3dxml::XMLStyleIO、StyleStore | 样式XML片段复用g3dxml读写、纹理内嵌与gpkg-texture URI改写、RTE media登记、场景样式与光源、纹理导出还原 |
+| 4 | 样式与纹理 | g3dxml::XMLStyleIO、StyleStore | 样式XML片段复用g3dxml读写、纹理内嵌与gpkg-texture URI改写、RTE media登记、场景样式与光源、纹理data URI编码导出 |
 | 5 | 空间索引 | SpatialIndexBuilder | ST_MinX/ST_MaxX/ST_MinY/ST_MaxY/ST_IsEmpty函数（包络外扩）、要素RTree 1.4触发器组、g3d_shape三维RTree、contents的last_change维护触发器 |
 | 6 | Reader/Writer集成 | include/g3dsqlite/Writer.h、Reader.h、LazyShapeProperty | 单事务写入（失败回滚删文件）、属性场懒加载、BindFeatureClassesToLayers重建绑定、data/example-1 XML→GeoPackage→对象语义往返测试接入CTest |
 
@@ -956,7 +956,7 @@ namespace g3dsqlite {
 |---|---|---|---|
 | 1 | 合规校验器 | Validator（src/g3dsqlite） | 15.1清单全部10项检查，收集全部问题不短路；含要素表登记、扩展完整性、跨表引用与ID唯一性、value_count一致性、几何BLOB自洽与Requirement 152、1.4触发器组与包络覆盖、RTE一致性 |
 | 2 | XML↔GeoPackage互转命令行 | g3dconvert（src/tool，选项Build_Geo3DML_CPP_Tools） | xml2gpkg（标准版本探测/选项、预览开关）、gpkg2xml（纹理导出与URI还原、标准版本取自g3d_info）、validate三个子命令 |
-| 3 | 导出模块 | XMLExport（src/g3dsqlite） | GeoPackage→Geo3DML XML：内嵌纹理导出为XML同目录文件，gpkg-texture URI还原为导出文件名 |
+| 3 | 导出模块 | XMLExport（src/g3dsqlite） | GeoPackage→Geo3DML XML：内嵌纹理编码为data URI写入XML，不产出伴随图片文件 |
 | 4 | 往返测试与样例 | test_validator.cpp、test_writer_reader.cpp扩展、data/example-1.gpkg | XML→GeoPackage→对象、GeoPackage→XML→对象双向往返（含example-1真实数据与纹理）；example-1转换样例（--schema-version 2.0，源数据为v1/v2混合命名空间） |
 
 ## 15. 校验、测试与往返保真

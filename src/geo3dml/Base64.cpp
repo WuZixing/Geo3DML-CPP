@@ -1,6 +1,7 @@
-#include "Base64.h"
+// UTF-8编码
+#include <geo3dml/Base64.h>
 
-namespace g3dsqlite {
+namespace geo3dml {
 
 	namespace {
 		const char Alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

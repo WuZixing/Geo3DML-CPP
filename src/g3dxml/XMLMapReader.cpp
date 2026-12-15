@@ -76,7 +76,7 @@ geo3dml::Map* XMLMapReader::LoadFromFile(const std::string& file) {
 		return NULL;
 	}
 	geo3dml::Map* map = NULL;
-	xmlTextReaderPtr reader = xmlReaderForFile(file.c_str(), fileEncoding.c_str(), XML_PARSE_NONET);
+	xmlTextReaderPtr reader = xmlReaderForFile(file.c_str(), fileEncoding.c_str(), XML_PARSE_NONET | XML_PARSE_HUGE);
 	if (reader != NULL) {
 		int status = xmlTextReaderRead(reader);
 		while (status == 1) {

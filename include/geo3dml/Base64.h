@@ -3,10 +3,10 @@
 
 #include <string>
 
-namespace g3dsqlite {
+namespace geo3dml {
 
 	/// @brief Base64编解码（Geo3DML标准附录C代码表：[A-Z][a-z][0-9]+/=）。
-	/// 用于XML base64Binary嵌入流与WKB字节流之间的桥接。
+	/// 用于XML base64Binary嵌入流、图片data URI与二进制字节流之间的桥接。
 	class Base64 {
 	public:
 		static std::string Encode(const void* data, int size);

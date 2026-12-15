@@ -743,9 +743,9 @@ ModelMetadata专有：
 
 ### 11.2 纹理内嵌与导出
 
-写入流程：解析样式中ImageURI→相对路径以源XML文件目录为基准解析→读入图片字节→写入g3d_texture（无gml:id的纹理生成内部g3d_id）→样式片段中URI改写为gpkg-texture:<g3d_id>。图片内嵌后GeoPackage文件完全自包含，消除外挂图片依赖。纹理图片读取失败按错误处理，不静默丢弃。
+写入流程：解析样式中ImageURI→data URI直接解码取字节；本地路径以源XML文件目录为基准解析→读入图片字节→写入g3d_texture（无gml:id的纹理生成内部g3d_id）→样式片段中URI改写为gpkg-texture:<g3d_id>。图片内嵌后GeoPackage文件完全自包含，消除外挂图片依赖。纹理图片读取失败按错误处理，不静默丢弃。
 
-导出XML流程：将g3d_texture图片写出为输出XML同目录文件（文件名取original_uri basename或g3d_id），样式片段URI还原为original_uri（无原始URI时用生成的文件名），保证XML方案可继续消费。
+导出XML流程：将g3d_texture图片BLOB编码为data URI写入XML，网络URL原样保留，不产出伴随图片文件。上层应用统一处理从XML与GeoPackage读入的纹理data URI。
 
 ### 11.3 RTE媒体关联
 

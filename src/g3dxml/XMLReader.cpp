@@ -36,7 +36,7 @@ geo3dml::Object* XMLReader::LoadXMLFile(const std::string& file) {
 	}
 	LIBXML_TEST_VERSION
 	geo3dml::Object* g3dObject = nullptr;
-	xmlTextReaderPtr reader = xmlReaderForFile(file.c_str(), fileEncoding.c_str(), XML_PARSE_NONET);
+	xmlTextReaderPtr reader = xmlReaderForFile(file.c_str(), fileEncoding.c_str(), XML_PARSE_NONET | XML_PARSE_HUGE);
 	if (reader != nullptr) {
 		int status = xmlTextReaderRead(reader);
 		while (status == 1) {

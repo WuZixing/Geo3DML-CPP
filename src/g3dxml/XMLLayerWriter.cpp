@@ -1,8 +1,23 @@
 #include <g3dxml/XMLLayerWriter.h>
+#include <g3dxml/ImageDataURI.h>
 #include <geo3dml/StyleRuleEqualTo.h>
 #include <geo3dml/FeatureTypeStyle.h>
 
 using namespace g3dxml;
+
+namespace {
+
+	/// 计算纹理图片在XML中的URI：带scheme者（data:、http:、gpkg-texture:等）原样透传，本地文件内嵌为data URI。
+	bool ImageURIForOutput(const geo3dml::Texture& tex, std::string& uri, std::string& error) {
+		const std::string& original = tex.GetImageURI();
+		if (ImageDataURI::HasScheme(original)) {
+			uri = original;
+			return true;
+		}
+		return ImageDataURI::FromLocalFile(original, tex.GetImageMime(), uri, error);
+	}
+
+}
 
 XMLLayerWriter::XMLLayerWriter() {
 
@@ -13,6 +28,7 @@ XMLLayerWriter::~XMLLayerWriter() {
 }
 
 bool XMLLayerWriter::Write(geo3dml::Layer* layer, std::ostream& output, SchemaVersion v) {
+	SetStatus(true);
 	output << "<Layer>" << std::endl
 		<< "<Geo3DLayer gml:id=\"" << EscapeXMLAttribute(layer->GetID()) << "\">" << std::endl
 		<< "<gml:name>" << EscapeXMLText(layer->GetName()) << "</gml:name>" << std::endl;
@@ -55,7 +71,7 @@ bool XMLLayerWriter::Write(geo3dml::Layer* layer, std::ostream& output, SchemaVe
 	delete synthesizedStyle;
 	output << "</Geo3DLayer>" << std::endl
 		<< "</Layer>" << std::endl;
-	return true;
+	return IsOK();
 }
 
 void XMLLayerWriter::WriteStyle(geo3dml::Style* style, std::ostream& output, SchemaVersion v, const std::string& styleElementAttributes) {
@@ -182,9 +198,13 @@ void XMLLayerWriter::WriteMaterial(const geo3dml::PBRMaterial& m, std::ostream& 
 			<< "<Transparency>" << 1 - diffuseColor.A() << "</Transparency>" << std::endl;
 		const geo3dml::Texture& texture = m.GetBaseTexture();
 		if (texture.IsValid()) {
+			std::string imageURI, uriError;
+			if (!ImageURIForOutput(texture, imageURI, uriError)) {
+				SetStatus(false, uriError);
+			}
 			output << "<Texture>" << std::endl
 				<< "<ParameterizedTextureType>" << std::endl
-				<< "<ImageURI>" << EscapeXMLText(texture.GetImageURI()) << "</ImageURI>" << std::endl
+				<< "<ImageURI>" << EscapeXMLText(imageURI) << "</ImageURI>" << std::endl
 				<< "<MimeType>" << EscapeXMLText(texture.GetImageMime()) << "</MimeType>" << std::endl
 				<< "<WrapMode>";
 			switch (texture.GetWrapMode()) {
@@ -245,8 +265,12 @@ void XMLLayerWriter::WriteTexture(const std::string& texTag, const geo3dml::Text
 	output << "<" << texTag << ">" << std::endl
 		<< "<ParameterizedTexture>" << std::endl;
 	if (!tex.IsImageEmpty()) {
+		std::string imageURI, uriError;
+		if (!ImageURIForOutput(tex, imageURI, uriError)) {
+			SetStatus(false, uriError);
+		}
 		output << "<Image>" << std::endl
-			<< "<URI>" << EscapeXMLText(tex.GetImageURI()) << "</URI>" << std::endl
+			<< "<URI>" << EscapeXMLText(imageURI) << "</URI>" << std::endl
 			<< "<MimeType>" << EscapeXMLText(tex.GetImageMime()) << "</MimeType>" << std::endl
 			<< "</Image>" << std::endl;
 	}

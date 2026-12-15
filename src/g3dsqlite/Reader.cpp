@@ -30,11 +30,9 @@
 #include <geo3dml/SurfaceSymbolizer.h>
 #include <geo3dml/Symbolizer.h>
 #include <geo3dml/Texture.h>
-#include <filesystem>
-#include <fstream>
+#include <g3dxml/ImageDataURI.h>
 #include <map>
 #include <memory>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -58,62 +56,15 @@ namespace g3dsqlite {
 		const char* const TextureURIPrefix = "gpkg-texture:";
 		const size_t TextureURIPrefixLength = 13;
 
-		std::string TextureFileExtension(const std::string& contentType) {
-			if (contentType == "image/png") return ".png";
-			if (contentType == "image/jpeg") return ".jpg";
-			if (contentType == "image/gif") return ".gif";
-			if (contentType == "image/bmp") return ".bmp";
-			if (contentType == "image/tiff") return ".tif";
-			return ".dat";
-		}
-
-		/// 内嵌纹理临时目录。随Reader析构清理，存续期覆盖所加载对象的使用期。
-		class TempTextureDir {
-		public:
-			~TempTextureDir() {
-				if (!path_.empty()) {
-					std::error_code ec;
-					std::filesystem::remove_all(path_, ec);
-				}
-			}
-
-			bool EnsureCreated() {
-				if (!path_.empty()) {
-					return true;
-				}
-				std::error_code ec;
-				std::filesystem::path base = std::filesystem::temp_directory_path(ec);
-				if (ec) {
-					return false;
-				}
-				std::random_device rd;
-				for (int attempt = 0; attempt < 100; ++attempt) {
-					std::filesystem::path candidate = base / ("g3dml-textures-" + std::to_string(rd()) + "-" + std::to_string(attempt));
-					if (std::filesystem::create_directory(candidate, ec)) {
-						path_ = candidate;
-						return true;
-					}
-				}
-				return false;
-			}
-
-			std::filesystem::path FilePath(const std::string& fileName) const {
-				return path_ / fileName;
-			}
-
-		private:
-			std::filesystem::path path_;
-		};
-
 		void RewriteTextureURI(geo3dml::Texture& texture, StyleStore& styles,
-			TempTextureDir& textureDir, std::map<std::string, std::string>& extractedTextures) {
+			std::map<std::string, std::string>& materializedTextures) {
 			const std::string& uri = texture.GetImageURI();
 			if (uri.compare(0, TextureURIPrefixLength, TextureURIPrefix) != 0) {
 				return;
 			}
 			std::string textureId = uri.substr(TextureURIPrefixLength);
-			auto it = extractedTextures.find(textureId);
-			if (it != extractedTextures.end()) {
+			auto it = materializedTextures.find(textureId);
+			if (it != materializedTextures.end()) {
 				texture.SetImageURI(it->second);
 				return;
 			}
@@ -121,70 +72,60 @@ namespace g3dsqlite {
 			if (!styles.ReadTextureByG3dId(textureId, record) || record.data.empty()) {
 				return;
 			}
-			if (!textureDir.EnsureCreated()) {
-				return;
-			}
-			std::filesystem::path filePath = textureDir.FilePath(textureId + TextureFileExtension(record.contentType));
-			std::ofstream imageFile(filePath, std::ios::binary | std::ios::trunc);
-			if (!imageFile.is_open()) {
-				return;
-			}
-			imageFile.write(record.data.data(), static_cast<std::streamsize>(record.data.size()));
-			imageFile.close();
-			std::string localPath = filePath.u8string();
-			extractedTextures[textureId] = localPath;
-			texture.SetImageURI(localPath);
+			std::string dataURI = g3dxml::ImageDataURI::Build(record.contentType, record.data);
+			materializedTextures[textureId] = dataURI;
+			texture.SetImageURI(dataURI);
 		}
 
 		void RewriteMaterialTextures(geo3dml::PBRMaterial& material, StyleStore& styles,
-			TempTextureDir& textureDir, std::map<std::string, std::string>& extractedTextures) {
+			std::map<std::string, std::string>& materializedTextures) {
 			geo3dml::Texture base = material.GetBaseTexture();
-			RewriteTextureURI(base, styles, textureDir, extractedTextures);
+			RewriteTextureURI(base, styles, materializedTextures);
 			material.SetBaseTexture(base);
 			geo3dml::Texture normal = material.GetNormalTexture();
-			RewriteTextureURI(normal, styles, textureDir, extractedTextures);
+			RewriteTextureURI(normal, styles, materializedTextures);
 			material.SetNormalTexture(normal);
 			geo3dml::Texture occlusion = material.GetOcclusionTexture();
-			RewriteTextureURI(occlusion, styles, textureDir, extractedTextures);
+			RewriteTextureURI(occlusion, styles, materializedTextures);
 			material.SetOcclusionTexture(occlusion);
 		}
 
 		void RewriteSymbolizerTextures(geo3dml::Symbolizer* symbolizer, StyleStore& styles,
-			TempTextureDir& textureDir, std::map<std::string, std::string>& extractedTextures) {
+			std::map<std::string, std::string>& materializedTextures) {
 			if (symbolizer == nullptr) {
 				return;
 			}
 			if (geo3dml::PointSymbolizer* pointSym = dynamic_cast<geo3dml::PointSymbolizer*>(symbolizer)) {
 				geo3dml::PBRMaterial material = pointSym->GetMaterial();
-				RewriteMaterialTextures(material, styles, textureDir, extractedTextures);
+				RewriteMaterialTextures(material, styles, materializedTextures);
 				pointSym->SetMaterial(material);
 			} else if (geo3dml::LineSymbolizer* lineSym = dynamic_cast<geo3dml::LineSymbolizer*>(symbolizer)) {
 				geo3dml::PBRMaterial material = lineSym->GetMaterial();
-				RewriteMaterialTextures(material, styles, textureDir, extractedTextures);
+				RewriteMaterialTextures(material, styles, materializedTextures);
 				lineSym->SetMaterial(material);
 			} else if (geo3dml::SurfaceSymbolizer* surfaceSym = dynamic_cast<geo3dml::SurfaceSymbolizer*>(symbolizer)) {
 				geo3dml::PBRMaterial front = surfaceSym->GetFrontMaterial();
-				RewriteMaterialTextures(front, styles, textureDir, extractedTextures);
+				RewriteMaterialTextures(front, styles, materializedTextures);
 				surfaceSym->SetFrontMaterial(front);
 				if (surfaceSym->IsBackRenderEnabled()) {
 					geo3dml::PBRMaterial back = surfaceSym->GetBackMaterial();
-					RewriteMaterialTextures(back, styles, textureDir, extractedTextures);
+					RewriteMaterialTextures(back, styles, materializedTextures);
 					surfaceSym->SetBackMaterial(back);
 				}
 				if (surfaceSym->IsVertexRenderEnabled()) {
-					RewriteSymbolizerTextures(surfaceSym->GetVertexSymbolizer(), styles, textureDir, extractedTextures);
+					RewriteSymbolizerTextures(surfaceSym->GetVertexSymbolizer(), styles, materializedTextures);
 				}
 				if (surfaceSym->IsFrameRenderEnabled()) {
-					RewriteSymbolizerTextures(surfaceSym->GetFrameSymbolizer(), styles, textureDir, extractedTextures);
+					RewriteSymbolizerTextures(surfaceSym->GetFrameSymbolizer(), styles, materializedTextures);
 				}
 			}
 		}
 
 		void RewriteStyleTextures(geo3dml::Style* style, StyleStore& styles,
-			TempTextureDir& textureDir, std::map<std::string, std::string>& extractedTextures) {
+			std::map<std::string, std::string>& materializedTextures) {
 			int ruleCount = style->GetRuleCount();
 			for (int r = 0; r < ruleCount; ++r) {
-				RewriteSymbolizerTextures(style->GetRuleAt(r)->GetSymbolizer(), styles, textureDir, extractedTextures);
+				RewriteSymbolizerTextures(style->GetRuleAt(r)->GetSymbolizer(), styles, materializedTextures);
 			}
 		}
 
@@ -196,7 +137,6 @@ namespace g3dsqlite {
 		bool ownsFactory = false;
 		bool ok = true;
 		std::string error;
-		TempTextureDir textureDir;
 
 		void Fail(const std::string& message) {
 			ok = false;
@@ -468,7 +408,7 @@ namespace g3dsqlite {
 
 		void MaterializeEmbeddedTextures(geo3dml::Project* project) {
 			StyleStore styles(*container);
-			std::map<std::string, std::string> extractedTextures;
+			std::map<std::string, std::string> materializedTextures;
 			int mapCount = project->GetMapCount();
 			for (int m = 0; m < mapCount; ++m) {
 				geo3dml::Map* map = project->GetMapAt(m);
@@ -477,7 +417,7 @@ namespace g3dsqlite {
 					geo3dml::Layer* layer = map->GetLayerAt(l);
 					int styleCount = layer->GetStyleCount();
 					for (int s = 0; s < styleCount; ++s) {
-						RewriteStyleTextures(layer->GetStyleAt(s), styles, textureDir, extractedTextures);
+						RewriteStyleTextures(layer->GetStyleAt(s), styles, materializedTextures);
 					}
 				}
 			}

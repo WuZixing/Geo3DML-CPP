@@ -16,7 +16,7 @@
 #include <memory>
 #include <string>
 
-#include "Base64.h"
+#include <geo3dml/Base64.h>
 #include "BlobCompression.h"
 #include "Geo3DMLWKBCodec.h"
 
@@ -376,26 +376,26 @@ namespace {
 	}
 
 	TEST(Base64Test, KnownVectorsAndRoundTrip) {
-		EXPECT_EQ(g3dsqlite::Base64::Encode("foo", 3), "Zm9v");
-		EXPECT_EQ(g3dsqlite::Base64::Encode("foob", 4), "Zm9vYg==");
-		EXPECT_EQ(g3dsqlite::Base64::Encode("fooba", 5), "Zm9vYmE=");
-		EXPECT_EQ(g3dsqlite::Base64::Encode("foobar", 6), "Zm9vYmFy");
+		EXPECT_EQ(geo3dml::Base64::Encode("foo", 3), "Zm9v");
+		EXPECT_EQ(geo3dml::Base64::Encode("foob", 4), "Zm9vYg==");
+		EXPECT_EQ(geo3dml::Base64::Encode("fooba", 5), "Zm9vYmE=");
+		EXPECT_EQ(geo3dml::Base64::Encode("foobar", 6), "Zm9vYmFy");
 		std::string decoded;
-		ASSERT_TRUE(g3dsqlite::Base64::Decode("Zm9vYmFy", decoded));
+		ASSERT_TRUE(geo3dml::Base64::Decode("Zm9vYmFy", decoded));
 		EXPECT_EQ(decoded, "foobar");
-		ASSERT_TRUE(g3dsqlite::Base64::Decode("Zm9v\n Yg==", decoded));
+		ASSERT_TRUE(geo3dml::Base64::Decode("Zm9v\n Yg==", decoded));
 		EXPECT_EQ(decoded, "foob");
 		std::string binary(256, '\0');
 		for (int i = 0; i < 256; ++i) {
 			binary[i] = static_cast<char>(i);
 		}
-		std::string encoded = g3dsqlite::Base64::Encode(binary.data(), static_cast<int>(binary.size()));
-		ASSERT_TRUE(g3dsqlite::Base64::Decode(encoded, decoded));
+		std::string encoded = geo3dml::Base64::Encode(binary.data(), static_cast<int>(binary.size()));
+		ASSERT_TRUE(geo3dml::Base64::Decode(encoded, decoded));
 		EXPECT_EQ(decoded, binary);
-		EXPECT_FALSE(g3dsqlite::Base64::Decode("Zm9vYg=", decoded));
-		EXPECT_FALSE(g3dsqlite::Base64::Decode("Zm9vYg==x", decoded));
-		EXPECT_FALSE(g3dsqlite::Base64::Decode("Zm9v!g==", decoded));
-		EXPECT_FALSE(g3dsqlite::Base64::Decode("Z", decoded));
+		EXPECT_FALSE(geo3dml::Base64::Decode("Zm9vYg=", decoded));
+		EXPECT_FALSE(geo3dml::Base64::Decode("Zm9vYg==x", decoded));
+		EXPECT_FALSE(geo3dml::Base64::Decode("Zm9v!g==", decoded));
+		EXPECT_FALSE(geo3dml::Base64::Decode("Z", decoded));
 	}
 
 	TEST(BlobCompressionTest, RoundTripAndSizeReduction) {

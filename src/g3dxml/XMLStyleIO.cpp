@@ -20,6 +20,10 @@ bool XMLStyleIO::WriteStyleFragment(geo3dml::Style* style, SchemaVersion v, std:
 		+ " xmlns:ogc=\"http://www.opengis.net/ogc\"";
 	XMLLayerWriter layerWriter;
 	layerWriter.WriteStyle(style, output, v, attributes);
+	if (!layerWriter.IsOK()) {
+		SetStatus(false, layerWriter.Error());
+		return false;
+	}
 	fragment = output.str();
 	return true;
 }
@@ -30,7 +34,7 @@ geo3dml::Style* XMLStyleIO::ReadStyleFragment(const std::string& fragment, geo3d
 		SetStatus(false, "对象工厂为空");
 		return nullptr;
 	}
-	xmlTextReaderPtr reader = xmlReaderForMemory(fragment.c_str(), static_cast<int>(fragment.size()), nullptr, "UTF-8", XML_PARSE_NONET);
+	xmlTextReaderPtr reader = xmlReaderForMemory(fragment.c_str(), static_cast<int>(fragment.size()), nullptr, "UTF-8", XML_PARSE_NONET | XML_PARSE_HUGE);
 	if (reader == nullptr) {
 		SetStatus(false, "无法创建样式XML片段解析器");
 		return nullptr;
