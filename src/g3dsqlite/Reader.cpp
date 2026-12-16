@@ -423,6 +423,11 @@ namespace g3dsqlite {
 		}
 	};
 
+	bool Reader::IsGeo3dmlExtendedGeoPackage(const std::string& filePath) {
+		Container container;
+        return container.Open(filePath, true);
+	}
+
 	Reader::Reader(geo3dml::ObjectFactory* factory) : impl_(new Impl()) {
 		if (factory != nullptr) {
 			impl_->factory = factory;
@@ -497,22 +502,6 @@ namespace g3dsqlite {
 		impl_->MaterializeEmbeddedTextures(project);
 		project->BindFeatureClassesToLayers(impl_->factory);
 		return project;
-	}
-
-	bool Reader::GetTextureData(const std::string& textureG3dId, std::string& data, std::string& contentType) {
-		if (impl_->container == nullptr || !impl_->container->Connection().IsOpen()) {
-			impl_->Fail("容器未打开");
-			return false;
-		}
-		StyleStore styles(*impl_->container);
-		TextureRecord record;
-		if (!styles.ReadTextureByG3dId(textureG3dId, record)) {
-			impl_->Fail("读取纹理失败：" + styles.Error());
-			return false;
-		}
-		data = record.data;
-		contentType = record.contentType;
-		return true;
 	}
 
 	bool Reader::IsOK() const {

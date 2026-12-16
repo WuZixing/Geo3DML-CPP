@@ -862,7 +862,7 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 2. 轻量枚举：读g3d_project/g3d_model/g3d_feature_class/g3d_map/g3d_layer，支持不加载几何的目录式浏览。
 3. 按需加载：要素属性行→Feature对象；几何按kind分派（核心→GP二进制解码；扩展→标准WKB解码，先解压再解析）；经ObjectFactory创建几何实例（与g3dxml一致，支持g3dvtk工厂）。
 4. 属性场懒加载：首次GetProperty时拼接分块（如chunked）、解压并解码值数组。
-5. 样式：解析style_xml片段，纹理按gpkg-texture URI从g3d_texture供给；可选将内嵌纹理BLOB编码为data URI赋给Texture（materializeEmbeddedTextures），供上层统一处理；重建Map/Layer/Style后BindFeatureClassesToLayers。
+5. 样式：解析style_xml片段，纹理按gpkg-texture URI从g3d_texture读取后，将其BLOB编码为data URI赋给Texture，供上层统一处理；重建Map/Layer/Style后BindFeatureClassesToLayers。
 6. 元数据：从gpkg_metadata XML片段重建ProjectMetadata/ModelMetadata。
 
 ### 13.3 API草案（g3dsqlite库）

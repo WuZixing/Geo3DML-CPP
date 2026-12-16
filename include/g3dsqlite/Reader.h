@@ -8,11 +8,15 @@ namespace g3dsqlite {
 
 	/// @brief GeoPackage读取器。读取工程或独立模型（与g3dxml::XMLReader.LoadXMLFile语义一致）。
 	/// 属性场值数组懒加载：首次访问值时解码。返回对象在Reader存续期间有效（懒加载依赖其数据库连接）。
-	/// 内嵌纹理URI默认为内部scheme（gpkg-texture:<g3d_id>），原始图片数据经GetTextureData供给；
-	/// LoadFile可选在构建Actor前将内嵌纹理编码为data URI赋给Texture，供上层应用统一处理。
+	/// 纹理数据将以data URI赋给Texture，供上层应用统一处理。
 	/// 流程见 doc/geopackage/geopackage-storage-design.md 第13.2节。
 	class Reader {
 	public:
+        /// @brief 检查某GeoPackage文件是否是存储了Geo3DML数据的文件。
+        /// @param filePath 待检查的文件。
+        /// @return 返回true表示是存储Geo3DML数据的文件，返回false表示不是或无法读取。
+        static bool IsGeo3dmlExtendedGeoPackage(const std::string& filePath);
+
 		/// @param factory 几何对象工厂。传nullptr时使用DefaultObjectFactory。
 		explicit Reader(geo3dml::ObjectFactory* factory = nullptr);
 		~Reader();
@@ -21,8 +25,6 @@ namespace g3dsqlite {
 		/// @return 工程对象（含工程时）或模型对象（独立模型包）。调用者负责释放。失败返回nullptr。
 		geo3dml::Object* LoadFile(const std::string& filePath);
 
-		/// @brief 读取内嵌纹理图片数据（供解析gpkg-texture URI）。
-		bool GetTextureData(const std::string& textureG3dId, std::string& data, std::string& contentType);
 
 		bool IsOK() const;
 		std::string Error() const;

@@ -865,7 +865,7 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 
 ## 15. 判断*.gpkg文件是否为Geo3DML数据
 
-判断分三层：先确认是GeoPackage容器，再确认注册了geo3dml_3d扩展，最后区分工程包/模型包。
+判断分三层：先确认是GeoPackage容器，再确认注册了geo3dml_3d扩展，最后区分工程包/模型包（可选）。
 
 1. 容器层：是不是GeoPackage
 
@@ -887,7 +887,7 @@ gpkg_contents的min_x/min_y/max_x/max_y与last_change由标准Annex D触发器�
 
   两者同时满足，即可判定该文件是按geo3dml_3d扩展存储Geo3DML数据。`gpkg_extensions.definition`列还给出扩展规范文档URI，供查阅表结构约定。
 
-3. 内容层：工程还是独立模型
+3. 内容层：工程还是独立模型（可选）
 
   一个文件至多一个工程，独立模型包则允许表`g3d_project`为空：
 
