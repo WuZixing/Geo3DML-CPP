@@ -12,7 +12,7 @@
 |---|---|---|
 | 1 | 扩展名（extension_name） | geo3dml_3d |
 | 2 | 作者 | Geo3DML-CPP项目 |
-| 3 | definition URI | https://github.com/WuZixing/Geo3DML-CPP （本规范文档随仓库发布于 doc/geo3dml-3d-extension.md；正式发布后definition替换为文档永久链接） |
+| 3 | definition URI | [https://github.com/WuZixing/Geo3DML-CPP](https://github.com/WuZixing/Geo3DML-CPP/blob/master/doc/geopackage-geo3dml-3d-extension.md) （本规范文档随仓库发布于 doc/geopackage-geo3dml-3d-extension.md，正式发布后再使用永久definition地址。） |
 | 4 | scope | read-write（空间索引类表为write-only） |
 | 5 | 扩展版本 | 1.0，记录于g3d_info表，独立于GeoPackage容器版本 |
 
