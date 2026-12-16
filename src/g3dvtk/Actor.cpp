@@ -1,4 +1,5 @@
 // UTF-8编码
+#include <filesystem>
 #include <g3dvtk/Actor.h>
 #include <g3dvtk/TIN.h>
 #include <g3dvtk/MultiTIN.h>
@@ -408,7 +409,7 @@ void Actor::ConfigByMaterial(const geo3dml::PBRMaterial& m, vtkProperty* p) cons
 					texImage->SetStream(stream);
 				}
 			}
-		} else if (!geo3dml::ImageDataURI::HasOnlineScheme(imageURI)) {
+		} else if (!geo3dml::ImageDataURI::HasOnlineScheme(imageURI) && std::filesystem::exists(imageURI)) {
 			texImage.TakeReference(readerFactory->CreateImageReader2(imageURI.c_str()));
 			if (texImage.Get() != nullptr) {
 				texImage->SetFileName(imageURI.c_str());

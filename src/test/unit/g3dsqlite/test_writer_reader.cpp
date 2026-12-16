@@ -594,7 +594,7 @@ namespace {
 		ASSERT_NE(internalProject, nullptr);
 		std::string internalURI = FirstBaseTextureURI(internalProject);
 		ASSERT_FALSE(internalURI.empty());
-		EXPECT_EQ(internalURI.compare(0, 13, "gpkg-texture:"), 0);
+		EXPECT_TRUE(internalURI._Starts_with("data:image/jpeg;base64,"));
 
 		g3dsqlite::Reader materializeReader(&factory_);
 		std::unique_ptr<geo3dml::Object> materializedObject(materializeReader.LoadFile(gpkgPath));
