@@ -2,7 +2,7 @@
 
 Geo3DML C++ SDK.
 
-包含三个库：
+包含4个库：
 
 1. **geo3dml**
 
@@ -19,7 +19,7 @@ Geo3DML C++ SDK.
 
 2. **g3dxml**
 
-Geo3DML XML文件读写库。仅支持UTF8编码。
+Geo3DML XML文件读写库。仅支持UTF8编码。依赖`geo3dml`库。
 
 编译&链接：
 
@@ -29,8 +29,22 @@ Geo3DML XML文件读写库。仅支持UTF8编码。
 > target_link_libraries(${xxx} ${G3DXML_LIBRARIES})
 > ```
 
+3. **g3dsqlite**
 
-3. **g3dvtk**
+扩展GeoPackage来存储Geo3DML数据。依赖`g3dxml`库。
+
+编译&链接：
+
+> ```
+> set(USE_G3DSQLITE_LIBRARIES ON)
+> ...
+> include_directories(${G3DSQLITE_INCLUDE_DIRS})
+> ...
+> target_link_libraries(${xxx} ${G3DSQLITE_LIBRARIES})
+> ```
+
+
+4. **g3dvtk**
 
 可选。基于VTK实现了Geo3DML的几何数据结构。
 
@@ -44,7 +58,7 @@ Geo3DML XML文件读写库。仅支持UTF8编码。
 > target_link_libraries(${xxx} ${G3DVTK_LIBRARIES})
 > ```
 
-4. **示例**
+5. **示例**
 
 基于*g3dvtk*读取文件。
 
