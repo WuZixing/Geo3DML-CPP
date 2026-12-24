@@ -6,6 +6,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_DEBUG_POSTFIX "d")
 
+set(VCPKG_INSTALL_OPTIONS "--clean-buildtrees-after-build --clean-packages-after-build")
+
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
