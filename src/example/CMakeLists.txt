@@ -15,13 +15,3 @@ target_link_libraries(libGeo3DMLExample PRIVATE
   libGeo3DML
   libG3DXML
 )
-
-if(USE_G3DVTK_LIBRARIES)
-  find_package(VTK REQUIRED COMPONENTS ${G3DVTK_VTK_COMPONENTS})
-
-  target_compile_definitions(libGeo3DMLExample PRIVATE ENABLE_G3DVTK)
-  target_link_libraries(libGeo3DMLExample PRIVATE
-    libG3DVTK
-    ${VTK_LIBRARIES}
-  )
-endif()

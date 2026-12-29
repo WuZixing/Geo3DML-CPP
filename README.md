@@ -2,7 +2,7 @@
 
 Geo3DML C++ SDK.
 
-包含4个库：
+包含3个库：
 
 1. **geo3dml**
 
@@ -44,33 +44,25 @@ Geo3DML XML文件读写库。仅支持UTF8编码。依赖`geo3dml`库。
 > ```
 
 
-4. **g3dvtk**
+4. **g3dvtk（已迁出）**
 
-可选。基于VTK实现了Geo3DML的几何数据结构。
-
-编译&链接：
-
-> ```
-> set(USE_G3DVTK_LIBRARIES ON)
-> ...
-> include_directories(${G3DVTK_INCLUDE_DIRS})
-> ...
-> target_link_libraries(${xxx} ${G3DVTK_LIBRARIES})
-> ```
+基于VTK实现Geo3DML几何数据结构的g3dvtk库已迁入OpenGeo3D的核心库og3dCore（OpenGeo3D仓库的`Core/`目录），单元测试随迁。
+命名空间`g3dvtk`与包含路径`<g3dvtk/...>`保持不变，类以`OG3DCORE_EXPORT`导出。
+本仓库不再提供`USE_G3DVTK_LIBRARIES`选项与libG3DVTK目标；需要VTK几何实现的使用者请链接OpenGeo3D的og3dCore库。
 
 5. **示例**
 
-基于*g3dvtk*读取文件。
+基于缺省工厂类读取文件。
 
 >```C++
-> #include <g3dvtk/ObjectFactory.h>
+> #include <geo3dml/DefaultObjectFactory.h>
 > #include <g3dxml/XMLReader.h>
 > 
 > //......
 > std::string xmlFilePath = "d:\\data.xml";
-> // 构造自定义的Geo3DML对象工厂。
-> g3dvtk::ObjectFactory g3dFactory;
-> // 读取文件。如不使用自定义的Geo3DML对象工厂（如 g3dvtk::ObjectFactory），即构造 g3dxml::XMLReader 时使用 nullptr 指针，那么 g3dxml::XMLReader 将使用缺省的对象工厂。
+> // 构造缺省的Geo3DML对象工厂。
+> geo3dml::DefaultObjectFactory g3dFactory;
+> // 读取文件。如构造 g3dxml::XMLReader 时使用 nullptr 指针，也将使用缺省的对象工厂。
 > g3dxml::XMLReader xmlReader(&g3dFactory);
 > geo3dml::Object* g3dObject = xmlReader.LoadXMLFile(xmlFilePath);  // 该方法可读取工程或者模型。
 > // 检查返回的对象类型。
