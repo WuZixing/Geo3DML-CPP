@@ -2,6 +2,10 @@
 
 include(CMakeFindDependencyMacro)
 
+# 静态库g3dsqlite的PRIVATE依赖仍进入导出链接接口，消费方须提供这些目标
+find_dependency(unofficial-sqlite3 CONFIG)
+find_dependency(ZLIB)
+
 include("${CMAKE_CURRENT_LIST_DIR}/Geo3DMLTargets.cmake")
 
 check_required_components(Geo3DML)
