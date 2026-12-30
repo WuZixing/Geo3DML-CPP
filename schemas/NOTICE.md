@@ -36,15 +36,9 @@ Modifications:
 - Absolute schemaLocation URLs were rewritten to relative paths within
   this bundle so that validation works fully offline. No semantic changes
   were made to the schema documents.
-- geo3dml/2.0 is synced with upstream commit 0907245 (2026-12-30, "修复
-  Geo3DStyle.xsd的语法错误"). Note: Geo3DProjectType has no direct
-  Description child; Description belongs to the metadata type
-  (AbstractGeo3DMetadataType). The standard text (doc 6.0) was corrected
-  accordingly.
-- geo3dml/2.0/Geo3DStyle.xsd (and the derived 2.x copy): one remaining
-  upstream gap patched here: added
-  <import namespace="http://www.w3.org/XML/1998/namespace" .../>.
-  Upstream 0907245 added the xmlns:xml declaration and the xs:sequence
-  wrappers, but referencing xml:base still requires an explicit xs:import
-  of the XML namespace; without it schema compilation fails. To be fixed
-  upstream.
+- geo3dml/2.0 is synced with upstream commit 8f9b2da (2026-12-30,
+  "Geo3DStyle.xsd补充import xml.xsd"), which completes the earlier syntax
+  fixes (0907245). Note: Geo3DProjectType has no direct Description child;
+  Description belongs to the metadata type (AbstractGeo3DMetadataType).
+  The standard text (doc 6.0) was corrected accordingly. The bundle now
+  matches upstream semantically; no pending deviations.

@@ -118,19 +118,20 @@ TEST(XMLValidator, ValidModel2x) {
 	EXPECT_TRUE(validator.Issues().empty());
 }
 
-TEST(XMLValidator, Example1ProjectDescriptionFinding) {
+TEST(XMLValidator, Example1ProjectExpandsIncludes) {
 	g3dxml::XMLValidator validator;
 	std::string file = std::string(TEST_DATA_DIR) + "/example-1/project.xml";
 	validator.Validate(file);
 	EXPECT_EQ(validator.RootVersion(), g3dxml::Schema_2_0);
 	EXPECT_EQ(validator.RootElement(), "Geo3DProject");
-	bool descriptionIssue = false;
+	EXPECT_TRUE(HasCode(validator.Issues(), "SCHEMA"));
+	bool attributedToComponent = false;
 	for (const auto& issue : validator.Issues()) {
-		if (issue.code == "SCHEMA" && issue.message.find("Description") != std::string::npos) {
-			descriptionIssue = true;
+		if (issue.code == "SCHEMA" && issue.file != file) {
+			attributedToComponent = true;
 		}
 	}
-	EXPECT_TRUE(descriptionIssue);
+	EXPECT_TRUE(attributedToComponent);
 }
 
 TEST(XMLValidator, XIncludeExpansionAndAttribution) {
