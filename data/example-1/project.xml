@@ -4,7 +4,9 @@
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:schemaLocation="http://www.iheg.cgs.gov.cn/Standard/geo3dml http://www.iheg.cgs.gov.cn/Standard/Geo3DML/Schemas/Geo3DML.xsd">
   <Name>示例项目</Name>
-  <Description>示例数据（Geo3DML v1.0）。</Description>
+  <Metadata>
+      <Description>示例数据（Geo3DML v1.0）。</Description>
+  </Metadata>
   <Models>
     <Model>
       <xi:include href="model_drill.xml" />
