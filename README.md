@@ -8,6 +8,9 @@ Geo3DML C++ SDK.
 
 定义Geo3DML规定的数据结构。
 其中，几何数据结构是抽象的，开发者可以基于自有系统的内部数据结构来实现，以期达到导入导出Geo3DML数据时避免内存数据相互转换的目的。
+实现方法根据自有系统的实际情况实现抽象类`geo3dml::ObjectFactory`定义的接口。这些接口包括创建各类几何对象，以及用于图层绘制的`geo3dml::Actor`对象。
+
+作为参考，本库也提供了缺省实现：`geo3dml::DefaultObjectFactory`，包括缺省的几何对象与`geo3dml::Actor`。
 
 编译&链接：
 
@@ -46,9 +49,12 @@ Geo3DML XML文件读写库。仅支持UTF8编码。依赖`geo3dml`库。
 
 4. **g3dvtk（已迁出）**
 
-基于VTK实现Geo3DML几何数据结构的g3dvtk库已迁入OpenGeo3D的核心库og3dCore（OpenGeo3D仓库的`Core/`目录），单元测试随迁。
+基于VTK实现Geo3DML几何数据结构的g3dvtk库已迁入[OpenGeo3D](https://gitee.com/zhizhi-link/OpenGeo3D)的核心库og3dCore（OpenGeo3D仓库的`Core/`目录），单元测试随迁。
 命名空间`g3dvtk`与包含路径`<g3dvtk/...>`保持不变，类以`OG3DCORE_EXPORT`导出。
-本仓库不再提供`USE_G3DVTK_LIBRARIES`选项与libG3DVTK目标；需要VTK几何实现的使用者请链接OpenGeo3D的og3dCore库。
+
+作为归档，本仓库的`g3d-vtk`分支保留了`g3dvtk`库的源码，但该分支不再随本仓库主分支或者og3dCore同步更新。
+
+本仓库的主分支不再提供`USE_G3DVTK_LIBRARIES`选项与libG3DVTK目标。
 
 5. **示例**
 

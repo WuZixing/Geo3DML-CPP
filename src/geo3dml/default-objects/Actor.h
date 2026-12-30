@@ -17,7 +17,7 @@ namespace geo3dml {
             virtual geo3dml::Geometry* GetBindingGeometry() const;
             virtual bool IsVisible() const;
             virtual void SetVisible(bool show);
-            virtual geo3dml::Symbolizer* MakeSymbozier() const;
+            virtual geo3dml::Symbolizer* MakeSymbolizer() const;
             ///@}
 
         private:

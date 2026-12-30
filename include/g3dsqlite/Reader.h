@@ -8,6 +8,7 @@ namespace g3dsqlite {
 
 	/// @brief GeoPackage读取器。读取工程或独立模型（与g3dxml::XMLReader.LoadXMLFile语义一致）。
 	/// 属性场值数组懒加载：首次访问值时解码。返回对象在Reader存续期间有效（懒加载依赖其数据库连接）。
+    /// 所以，为了保证懒加载属性场的可用性，Reader必须在其返回的Geo3DML对象使用期间存续。
 	/// 纹理数据将以data URI赋给Texture，供上层应用统一处理。
 	/// 流程见 doc/geopackage/geopackage-storage-design.md 第13.2节。
 	class Reader {

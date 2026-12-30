@@ -36,7 +36,7 @@ void Actor::SetVisible(bool show) {
     isVisible_ = show;
 }
 
-geo3dml::Symbolizer* Actor::MakeSymbozier() const {
+geo3dml::Symbolizer* Actor::MakeSymbolizer() const {
     if (symbolizer_ != nullptr) {
         return symbolizer_->Clone();
     } else {

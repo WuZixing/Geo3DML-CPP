@@ -122,7 +122,7 @@ namespace geo3dml {
 
 		virtual Layer* NewLayer();
 
-		virtual Actor* NewActor();
+		virtual Actor* NewActor() = 0;
 
 		virtual PointSymbolizer* NewPointSymbolizer();
 

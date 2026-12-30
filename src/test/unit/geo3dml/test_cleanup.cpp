@@ -20,22 +20,6 @@
 #include <g3dxml/XMLReaderHelper.h>
 #include "../TestEnv.h"
 
-TEST(CleanupTest, MakeSymbolizerAlias) {
-	geo3dml::DefaultObjectFactory factory;
-	geo3dml::Actor* actor = factory.NewActor();
-	ASSERT_NE(actor, nullptr);
-	geo3dml::PointSymbolizer* symbolizer = new geo3dml::PointSymbolizer();
-	actor->BindGeometry(nullptr, nullptr, symbolizer);
-	geo3dml::Symbolizer* clone = actor->MakeSymbolizer();
-	ASSERT_NE(clone, nullptr);
-	delete clone;
-	geo3dml::Symbolizer* legacyClone = actor->MakeSymbozier();
-	ASSERT_NE(legacyClone, nullptr);
-	delete legacyClone;
-	delete symbolizer;
-	delete actor;
-}
-
 TEST(CleanupTest, MatrixIdentityAndMoveSemantics) {
 	static_assert(std::is_move_constructible<geo3dml::Matrix3x3>::value, "Matrix3x3 should be movable");
 	static_assert(std::is_move_constructible<geo3dml::Matrix4x4>::value, "Matrix4x4 should be movable");
