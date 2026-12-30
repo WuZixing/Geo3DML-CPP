@@ -31,6 +31,7 @@ add_executable(Geo3DMLUnitTest
   unit/g3dxml/test_roundtrip_phase2.cpp
   unit/g3dxml/test_robustness.cpp
   unit/g3dxml/test_serialization_fixes.cpp
+  unit/g3dxml/test_xml_validator.cpp
   unit/g3dxml/RoundTripHelper.h
 )
 target_include_directories(Geo3DMLUnitTest PRIVATE
