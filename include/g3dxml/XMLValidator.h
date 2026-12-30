@@ -33,6 +33,9 @@ namespace g3dxml {
 	struct ValidationOptions {
 		/// 严格模式：按根元素版本对全文校验，混合命名空间与https变体判错误。
 		bool strict = false;
+		/// 是否执行XSD模式校验（L2）。false时仅做良构性、编码、根元素与命名空间检查（L1），
+		/// 不编译/使用模式集，供快速检查深度或单文件良构性检查使用。缺省true。
+		bool schema = true;
 	};
 
 	/// @brief Geo3DML XML文档校验器：良构性（L1）与XSD模式（L2）。

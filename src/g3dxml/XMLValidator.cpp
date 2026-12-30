@@ -579,12 +579,15 @@ namespace g3dxml {
 		}
 
 		std::string schemaError;
-		xmlSchemaPtr schema = AcquireSchema(rootVersion_, schemaError);
-		if (schema == nullptr) {
-			issues_.push_back(MakeIssue(IssueSeverity::Warning, "SCHEMA_MISSING", file,
-				"schema for version " + SchemaVersionToString(rootVersion_) + " is unavailable: " + schemaError
-				+ "; schema validation skipped"));
-			return IsOK();
+		xmlSchemaPtr schema = nullptr;
+		if (options.schema) {
+			schema = AcquireSchema(rootVersion_, schemaError);
+			if (schema == nullptr) {
+				issues_.push_back(MakeIssue(IssueSeverity::Warning, "SCHEMA_MISSING", file,
+					"schema for version " + SchemaVersionToString(rootVersion_) + " is unavailable: " + schemaError
+					+ "; schema validation skipped"));
+				return IsOK();
+			}
 		}
 
 		if (options.strict) {
@@ -612,12 +615,14 @@ namespace g3dxml {
 					"unknown Geo3DML namespace <" + uri + ">",
 					"use one of the standard namespace URIs"));
 			}
-			ErrorCollectContext ctx;
-			ctx.issues = &issues_;
-			ctx.mainFile = file;
-			ctx.sourceMap = &sourceMap;
-			ctx.code = "SCHEMA";
-			RunSchemaValidation(schema, doc, ctx);
+			if (options.schema) {
+				ErrorCollectContext ctx;
+				ctx.issues = &issues_;
+				ctx.mainFile = file;
+				ctx.sourceMap = &sourceMap;
+				ctx.code = "SCHEMA";
+				RunSchemaValidation(schema, doc, ctx);
+			}
 			return IsOK();
 		}
 
@@ -657,57 +662,59 @@ namespace g3dxml {
 				"use one of the standard namespace URIs"));
 		}
 
-		ErrorCollectContext ctx;
-		ctx.issues = &issues_;
-		ctx.mainFile = file;
-		ctx.segments = &segments;
-		ctx.sourceMap = &sourceMap;
-		ctx.filterSegments = true;
-		ctx.code = "SCHEMA";
-		RunSchemaValidation(schema, doc, ctx);
+		if (options.schema) {
+			ErrorCollectContext ctx;
+			ctx.issues = &issues_;
+			ctx.mainFile = file;
+			ctx.segments = &segments;
+			ctx.sourceMap = &sourceMap;
+			ctx.filterSegments = true;
+			ctx.code = "SCHEMA";
+			RunSchemaValidation(schema, doc, ctx);
 
-		for (const Segment& s : segments) {
-			if (s.version == Schema_Unknown) {
-				continue;
-			}
-			std::string segSchemaError;
-			xmlSchemaPtr segSchema = AcquireSchema(s.version, segSchemaError);
-			if (segSchema == nullptr) {
-				ValidationIssue issue = MakeIssue(IssueSeverity::Warning, "SCHEMA_MISSING", SourceFile(s.root, &sourceMap, file),
-					"schema for version " + SchemaVersionToString(s.version) + " is unavailable: " + segSchemaError
-					+ "; subtree not schema-validated");
-				issue.line = s.startLine;
-				issue.elementPath = ElementPath(s.root);
-				issues_.push_back(std::move(issue));
-				continue;
-			}
-			xmlDocPtr segDoc = xmlNewDoc(BAD_CAST "1.0");
-			xmlNodePtr copy = xmlDocCopyNode(s.root, segDoc, 1);
-			xmlDocSetRootElement(segDoc, copy);
-			std::vector<ValidationIssue> segIssues;
-			ErrorCollectContext segCtx;
-			segCtx.issues = &segIssues;
-			segCtx.mainFile = SourceFile(s.root, &sourceMap, file);
-			segCtx.code = "SCHEMA";
-			RunSchemaValidation(segSchema, segDoc, segCtx);
-			xmlFreeDoc(segDoc);
-			bool noGlobalDecl = false;
-			for (const ValidationIssue& issue : segIssues) {
-				if (issue.rawMessage.find("No matching global declaration") != std::string::npos) {
-					noGlobalDecl = true;
-					break;
+			for (const Segment& s : segments) {
+				if (s.version == Schema_Unknown) {
+					continue;
 				}
-			}
-			if (noGlobalDecl) {
-				ValidationIssue issue = MakeIssue(IssueSeverity::Info, "NS_SEGMENT", SourceFile(s.root, &sourceMap, file),
-					"subtree root <" + std::string(reinterpret_cast<const char*>(s.root->name))
-					+ "> is not a global element declaration in the version " + SchemaVersionToString(s.version)
-					+ " schema; subtree not schema-validated");
-				issue.line = s.startLine;
-				issue.elementPath = ElementPath(s.root);
-				issues_.push_back(std::move(issue));
-			} else {
-				issues_.insert(issues_.end(), segIssues.begin(), segIssues.end());
+				std::string segSchemaError;
+				xmlSchemaPtr segSchema = AcquireSchema(s.version, segSchemaError);
+				if (segSchema == nullptr) {
+					ValidationIssue issue = MakeIssue(IssueSeverity::Warning, "SCHEMA_MISSING", SourceFile(s.root, &sourceMap, file),
+						"schema for version " + SchemaVersionToString(s.version) + " is unavailable: " + segSchemaError
+						+ "; subtree not schema-validated");
+					issue.line = s.startLine;
+					issue.elementPath = ElementPath(s.root);
+					issues_.push_back(std::move(issue));
+					continue;
+				}
+				xmlDocPtr segDoc = xmlNewDoc(BAD_CAST "1.0");
+				xmlNodePtr copy = xmlDocCopyNode(s.root, segDoc, 1);
+				xmlDocSetRootElement(segDoc, copy);
+				std::vector<ValidationIssue> segIssues;
+				ErrorCollectContext segCtx;
+				segCtx.issues = &segIssues;
+				segCtx.mainFile = SourceFile(s.root, &sourceMap, file);
+				segCtx.code = "SCHEMA";
+				RunSchemaValidation(segSchema, segDoc, segCtx);
+				xmlFreeDoc(segDoc);
+				bool noGlobalDecl = false;
+				for (const ValidationIssue& issue : segIssues) {
+					if (issue.rawMessage.find("No matching global declaration") != std::string::npos) {
+						noGlobalDecl = true;
+						break;
+					}
+				}
+				if (noGlobalDecl) {
+					ValidationIssue issue = MakeIssue(IssueSeverity::Info, "NS_SEGMENT", SourceFile(s.root, &sourceMap, file),
+						"subtree root <" + std::string(reinterpret_cast<const char*>(s.root->name))
+						+ "> is not a global element declaration in the version " + SchemaVersionToString(s.version)
+						+ " schema; subtree not schema-validated");
+					issue.line = s.startLine;
+					issue.elementPath = ElementPath(s.root);
+					issues_.push_back(std::move(issue));
+				} else {
+					issues_.insert(issues_.end(), segIssues.begin(), segIssues.end());
+				}
 			}
 		}
 		return IsOK();

@@ -319,3 +319,42 @@ TEST(XMLValidator, NonGlobalSegmentRoot) {
 	EXPECT_TRUE(HasCode(validator.Issues(), "NS_SEGMENT"));
 	EXPECT_TRUE(HasCode(validator.Issues(), "NS_MIX"));
 }
+
+TEST(XMLValidator, SchemaOptionSkipsValidation) {
+	std::string file = WriteFixture("validator_schema_option.xml",
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Geo3DModel xmlns=\"http://www.iheg.cgs.gov.cn/Standard/geo3dml\" ID=\"m1\">\n  <Type>3DModel</Type>\n</Geo3DModel>\n");
+	g3dxml::ValidationOptions withSchema;
+	withSchema.schema = true;
+	g3dxml::XMLValidator validator;
+	EXPECT_FALSE(validator.Validate(file, withSchema));
+	EXPECT_TRUE(HasCode(validator.Issues(), "SCHEMA"));
+
+	g3dxml::ValidationOptions noSchema;
+	noSchema.schema = false;
+	EXPECT_TRUE(validator.Validate(file, noSchema));
+	EXPECT_TRUE(validator.IsOK());
+	EXPECT_FALSE(HasCode(validator.Issues(), "SCHEMA"));
+	EXPECT_EQ(validator.RootVersion(), g3dxml::Schema_2_0);
+}
+
+TEST(XMLValidator, SchemaOptionKeepsNamespaceWarnings) {
+	std::string file = WriteFixture("validator_schema_option_mixed.xml", kMixedProject);
+	g3dxml::ValidationOptions noSchema;
+	noSchema.schema = false;
+	g3dxml::XMLValidator validator;
+	EXPECT_TRUE(validator.Validate(file, noSchema));
+	EXPECT_TRUE(HasCode(validator.Issues(), "NS_MIX"));
+	EXPECT_FALSE(HasCode(validator.Issues(), "SCHEMA"));
+	EXPECT_EQ(CountSeverity(validator.Issues(), g3dxml::IssueSeverity::Error), 0);
+}
+
+TEST(XMLValidator, SchemaOptionKeepsWellFormedness) {
+	std::string file = WriteFixture("validator_schema_option_malformed.xml",
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Geo3DModel xmlns=\"http://www.iheg.cgs.gov.cn/Standard/geo3dml\" ID=\"m1\">\n<Name>unclosed\n");
+	g3dxml::ValidationOptions noSchema;
+	noSchema.schema = false;
+	g3dxml::XMLValidator validator;
+	EXPECT_FALSE(validator.Validate(file, noSchema));
+	EXPECT_TRUE(HasCode(validator.Issues(), "PARSE"));
+	EXPECT_FALSE(validator.Error().empty());
+}
