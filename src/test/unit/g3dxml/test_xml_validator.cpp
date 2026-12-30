@@ -118,21 +118,47 @@ TEST(XMLValidator, ValidModel2x) {
 	EXPECT_TRUE(validator.Issues().empty());
 }
 
-TEST(XMLValidator, Example1ProjectExpandsIncludes) {
+TEST(XMLValidator, Example1ProjectDescriptionFinding) {
 	g3dxml::XMLValidator validator;
 	std::string file = std::string(TEST_DATA_DIR) + "/example-1/project.xml";
 	validator.Validate(file);
 	EXPECT_EQ(validator.RootVersion(), g3dxml::Schema_2_0);
 	EXPECT_EQ(validator.RootElement(), "Geo3DProject");
-	EXPECT_TRUE(HasCode(validator.Issues(), "SCHEMA"));
-	bool attributedToComponent = false;
+	bool descriptionIssue = false;
 	for (const auto& issue : validator.Issues()) {
-		if (issue.file.size() > file.size() || issue.file.find("model_Volume") != std::string::npos
-			|| issue.file.find("model_section") != std::string::npos || issue.file.find("map_") != std::string::npos) {
-			attributedToComponent = true;
+		if (issue.code == "SCHEMA" && issue.message.find("Description") != std::string::npos) {
+			descriptionIssue = true;
 		}
 	}
-	EXPECT_TRUE(attributedToComponent);
+	EXPECT_TRUE(descriptionIssue);
+}
+
+TEST(XMLValidator, XIncludeExpansionAndAttribution) {
+	WriteFixture("validator_inc_model.xml",
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+		"<Geo3DModel xmlns=\"http://www.iheg.cgs.gov.cn/Standard/geo3dml\" ID=\"m1\">\n"
+		"  <Type>3DModel</Type>\n"
+		"</Geo3DModel>\n");
+	std::string project = WriteFixture("validator_inc_project.xml",
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+		"<Geo3DProject xmlns=\"http://www.iheg.cgs.gov.cn/Standard/geo3dml\" xmlns:xi=\"http://www.w3.org/2001/XInclude\">\n"
+		"  <Name>p</Name>\n"
+		"  <Models>\n"
+		"    <Model>\n"
+		"      <xi:include href=\"validator_inc_model.xml\"/>\n"
+		"    </Model>\n"
+		"  </Models>\n"
+		"</Geo3DProject>\n");
+	g3dxml::XMLValidator validator;
+	EXPECT_FALSE(validator.Validate(project));
+	EXPECT_TRUE(HasCode(validator.Issues(), "SCHEMA"));
+	bool attributed = false;
+	for (const auto& issue : validator.Issues()) {
+		if (issue.code == "SCHEMA" && issue.file.find("validator_inc_model.xml") != std::string::npos) {
+			attributed = true;
+		}
+	}
+	EXPECT_TRUE(attributed);
 }
 
 TEST(XMLValidator, Example1CleanComponents) {

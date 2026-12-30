@@ -25,11 +25,6 @@
                     <documentation>项目的名字。</documentation>
                 </annotation>
             </element>
-            <element name="Description" type="string" minOccurs="0">
-                <annotation>
-                    <documentation>项目的说明信息。</documentation>
-                </annotation>
-            </element>
             <element name="Metadata" type="geo3dml:Geo3DProjectMetadataType" minOccurs="0">
                 <annotation>
                     <documentation>三维地质项目元数据。</documentation>
