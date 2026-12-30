@@ -36,4 +36,4 @@ g3dconvert validate data/example-1.gpkg
 g3dconvert gpkg2xml data/example-1.gpkg output/project.xml
 ```
 
-data/example-1为v1/v2混合命名空间数据（工程根为v1，部分模型含v2体几何），转换样例使用2.0版本以支持全部几何类型。
+data/example-1为v2.0命名空间数据（http://www.iheg.cgs.gov.cn/Standard/geo3dml），转换样例使用2.0版本。

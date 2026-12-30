@@ -1,7 +1,7 @@
 # Geo3DML数据的GeoPackage存储技术方案
 
-版本：v0.14.9
-日期：2026-12-13
+版本：v0.14.10
+日期：2026-12-30
 状态：设计草案
 上游文档：doc/local-only/geopackage/geopackage-feasibility.md（可行性评估，路线B）
 
@@ -957,7 +957,7 @@ namespace g3dsqlite {
 | 1 | 合规校验器 | Validator（src/g3dsqlite） | 15.1清单全部10项检查，收集全部问题不短路；含要素表登记、扩展完整性、跨表引用与ID唯一性、value_count一致性、几何BLOB自洽与Requirement 152、1.4触发器组与包络覆盖、RTE一致性 |
 | 2 | XML↔GeoPackage互转命令行 | g3dconvert（src/tool，选项Build_Geo3DML_CPP_Tools） | xml2gpkg（标准版本探测/选项、预览开关）、gpkg2xml（纹理导出与URI还原、标准版本取自g3d_info）、validate三个子命令 |
 | 3 | 导出模块 | XMLExport（src/g3dsqlite） | GeoPackage→Geo3DML XML：内嵌纹理编码为data URI写入XML，不产出伴随图片文件 |
-| 4 | 往返测试与样例 | test_validator.cpp、test_writer_reader.cpp扩展、data/example-1.gpkg | XML→GeoPackage→对象、GeoPackage→XML→对象双向往返（含example-1真实数据与纹理）；example-1转换样例（--schema-version 2.0，源数据为v1/v2混合命名空间） |
+| 4 | 往返测试与样例 | test_validator.cpp、test_writer_reader.cpp扩展、data/example-1.gpkg | XML→GeoPackage→对象、GeoPackage→XML→对象双向往返（含example-1真实数据与纹理）；example-1转换样例（--schema-version 2.0，源数据为v2.0命名空间） |
 
 ## 15. 校验、测试与往返保真
 
