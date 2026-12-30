@@ -93,7 +93,7 @@ void XMLFeatureClassWriter::WriteFeature(geo3dml::Feature* feature, std::ostream
 		}
 		output << "</Fields>" << std::endl;
 	}
-	// Geometries
+	// Geometry
 	geo3dml::Geometry* geometry = feature->GetGeometry();
 	if (geometry != nullptr) {
 		output << "<Geometry>" << std::endl;
