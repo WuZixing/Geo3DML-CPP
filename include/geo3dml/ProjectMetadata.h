@@ -33,6 +33,9 @@ namespace geo3dml {
         void SetStartDate(const std::string& s);
         const std::string& GetCompleteDate() const;
         void SetCompleteDate(const std::string& s);
+        /// 工作持续时常（以天为单位）。
+        double GetDuration() const;
+        void SetDuration(double duration);
         ///@}
 
         /// @name 工作项目承包商。
@@ -48,6 +51,8 @@ namespace geo3dml {
         std::string projectCode_;
         /// 工作项目的起止日期。
         std::string startDate_, completeDate_;
+        /// 工作持续时常（以天为单位）。
+        double duration_ = 0.0;
         /// 工作项目承包商的名字。
         std::string contractor_;
     };

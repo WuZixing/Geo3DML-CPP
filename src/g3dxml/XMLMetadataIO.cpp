@@ -51,7 +51,12 @@ void XMLMetadataIO::WriteModelMetadataBody(const geo3dml::ModelMetadata& metadat
 }
 
 void XMLMetadataIO::WriteProjectMetadataBody(const geo3dml::ProjectMetadata& metadata, std::ostream& output) {
-	output << "<Description>" << EscapeXMLText(metadata.GetDescription()) << "</Description>" << std::endl;
+	WriteContact(&metadata, output);
+	output << "<gmd:dateStamp />" << std::endl
+		<< "<gmd:identificationInfo />" << std::endl;
+	if (!metadata.GetDescription().empty()) {
+		output << "<Description>" << EscapeXMLText(metadata.GetDescription()) << "</Description>" << std::endl;
+	}
 	if (!metadata.IsProjectInfoEmpty()) {
 		output << "<ProjectInfo>" << std::endl
 			<< "<Name>" << EscapeXMLText(metadata.GetProjectName()) << "</Name>" << std::endl
@@ -59,46 +64,45 @@ void XMLMetadataIO::WriteProjectMetadataBody(const geo3dml::ProjectMetadata& met
 			<< "<StartDate>" << EscapeXMLText(metadata.GetStartDate()) << "</StartDate>" << std::endl
 			<< "<CompletedDate>" << EscapeXMLText(metadata.GetCompleteDate()) << "</CompletedDate>" << std::endl
 			<< "<Contractor>" << EscapeXMLText(metadata.GetContractor()) << "</Contractor>" << std::endl
+			<< "<Duration>" << metadata.GetDuration() << "</Duration>" << std::endl
 			<< "</ProjectInfo>" << std::endl;
 	}
-	WriteContact(&metadata, output);
 }
 
 void XMLMetadataIO::WriteContact(const geo3dml::AbstractMetadata* metadata, std::ostream& output) {
-	if (metadata->IsContactEmpty()) {
-		return;
+	output << "<gmd:contact>" << std::endl;
+	if (!metadata->IsContactEmpty()) {
+		output << "<gmd:CI_ResponsibleParty>" << std::endl
+			<< "<gmd:individualName>" << std::endl
+			<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetResponsibleIndividualName()) << "</gco:CharacterString>" << std::endl
+			<< "</gmd:individualName>" << std::endl
+			<< "<gmd:organisationName>" << std::endl
+			<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetResponsibleOrganisationName()) << "</gco:CharacterString>" << std::endl
+			<< "</gmd:organisationName>" << std::endl
+			<< "<gmd:contactInfo>" << std::endl
+			<< "<gmd:CI_Contact>" << std::endl
+			<< "<gmd:phone>" << std::endl
+			<< "<gmd:CI_Telephone>" << std::endl
+			<< "<gmd:voice>" << std::endl
+			<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactPhone()) << "</gco:CharacterString>" << std::endl
+			<< "</gmd:voice>" << std::endl
+			<< "</gmd:CI_Telephone>" << std::endl
+			<< "</gmd:phone>" << std::endl
+			<< "<gmd:address>" << std::endl
+			<< "<gmd:CI_Address>" << std::endl
+			<< "<gmd:deliveryPoint>" << std::endl
+			<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactAddress()) << "</gco:CharacterString>" << std::endl
+			<< "</gmd:deliveryPoint>" << std::endl
+			<< "<gmd:electronicMailAddress>" << std::endl
+			<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactEmail()) << "</gco:CharacterString>" << std::endl
+			<< "</gmd:electronicMailAddress>" << std::endl
+			<< "</gmd:CI_Address>" << std::endl
+			<< "</gmd:address>" << std::endl
+			<< "</gmd:CI_Contact>" << std::endl
+			<< "</gmd:contactInfo>" << std::endl
+			<< "</gmd:CI_ResponsibleParty>" << std::endl;
 	}
-	output << "<gmd:contact>" << std::endl
-		<< "<gmd:CI_ResponsibleParty>" << std::endl
-		<< "<gmd:individualName>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetResponsibleIndividualName()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:individualName>" << std::endl
-		<< "<gmd:organisationName>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetResponsibleOrganisationName()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:organisationName>" << std::endl
-		<< "<gmd:contactInfo>" << std::endl
-		<< "<gmd:CI_Contact>" << std::endl
-		<< "<gmd:phone>" << std::endl
-		<< "<gmd:CI_Telephone>" << std::endl
-		<< "<gmd:voice>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactPhone()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:voice>" << std::endl
-		<< "</gmd:CI_Telephone>" << std::endl
-		<< "</gmd:phone>" << std::endl
-		<< "<gmd:address>" << std::endl
-		<< "<gmd:CI_Address>" << std::endl
-		<< "<gmd:deliveryPoint>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactAddress()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:deliveryPoint>" << std::endl
-		<< "<gmd:electronicMailAddress>" << std::endl
-		<< "<gco:CharacterString>" << EscapeXMLText(metadata->GetContactEmail()) << "</gco:CharacterString>" << std::endl
-		<< "</gmd:electronicMailAddress>" << std::endl
-		<< "</gmd:CI_Address>" << std::endl
-		<< "</gmd:address>" << std::endl
-		<< "</gmd:CI_Contact>" << std::endl
-		<< "</gmd:contactInfo>" << std::endl
-		<< "</gmd:CI_ResponsibleParty>" << std::endl
-		<< "</gmd:contact>" << std::endl;
+	output << "</gmd:contact>" << std::endl;
 }
 
 bool XMLMetadataIO::ReadModelMetadata(xmlTextReaderPtr reader, geo3dml::ModelMetadata& metadata) {
@@ -441,6 +445,18 @@ bool XMLMetadataIO::ReadProjectInfo(xmlTextReaderPtr reader, geo3dml::ProjectMet
 					break;
 				}
 				metadata.SetCompleteDate(v);
+			} else if (geo3dml::IsiEqual(localName, "Duration")) {
+				std::string v;
+				if (!XMLReaderHelper::TextNode(reader, "Duration", v)) {
+					SetStatus(false, v);
+					break;
+				}
+                double duration = 0.0;
+				if (!v.empty() && !XMLReaderHelper::ParseDouble(v, duration)) {
+					SetStatus(false, XMLReaderHelper::FormatErrorMessageWithPosition(reader, "invalid duration: " + v));
+					break;
+				}
+				metadata.SetDuration(duration);
 			} else if (geo3dml::IsiEqual(localName, "Contractor")) {
 				std::string v;
 				if (!XMLReaderHelper::TextNode(reader, "Contractor", v)) {

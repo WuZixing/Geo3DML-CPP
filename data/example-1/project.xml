@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <geo3dml:Geo3DProject xmlns:geo3dml="http://www.iheg.cgs.gov.cn/Standard/geo3dml" xmlns="http://www.iheg.cgs.gov.cn/Standard/geo3dml"
+  xmlns:gco="http://www.isotc211.org/2005/gco"
+  xmlns:gmd="http://www.isotc211.org/2005/gmd"
   xmlns:xi="http://www.w3.org/2001/XInclude"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:schemaLocation="http://www.iheg.cgs.gov.cn/Standard/geo3dml http://www.iheg.cgs.gov.cn/Standard/Geo3DML/Schemas/Geo3DML.xsd">
   <Name>示例项目</Name>
   <Metadata>
-      <Description>示例数据（Geo3DML v1.0）。</Description>
+    <gmd:contact></gmd:contact>
+    <gmd:dateStamp />
+    <gmd:identificationInfo />
+    <Description>示例数据（Geo3DML v1.0）。</Description>
   </Metadata>
   <Models>
     <Model>

@@ -149,13 +149,17 @@ bool XMLWriter::Write(geo3dml::Model* model, std::ostream& output, SchemaVersion
 bool XMLWriter::Write(geo3dml::Project* project, std::ostream& output, SchemaVersion v) {
 	WriteXMLDeclaration(output);
 	output << "<geo3dml:Geo3DProject " << NSGeo3DML(v) << " " << NSDefault(v) << std::endl
+		<< NS_gco << std::endl
+		<< NS_gmd << std::endl
 		<< NS_xi << std::endl
 		<< NS_xsi << std::endl
 		<< SchemaLocation(v) << ">" << std::endl;
 	output << "<Name>" << EscapeXMLText(project->GetName()) << "</Name>" << std::endl;
 	const geo3dml::ProjectMetadata& meta = project->GetMetadata();
 	if (v == SchemaVersion::Schema_1_0) {
-		output << "<Description>" << EscapeXMLText(meta.GetDescription()) << "</Description>" << std::endl;
+		if (!meta.GetDescription().empty()) {
+			output << "<Description>" << EscapeXMLText(meta.GetDescription()) << "</Description>" << std::endl;
+		}
 	} else {
 		if (!meta.IsEmpty()) {
 			XMLMetadataIO metadataIO;
