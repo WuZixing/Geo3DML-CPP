@@ -18,6 +18,8 @@ file(GLOB G3DXML_PUBLIC_HEADERS CONFIGURE_DEPENDS LIST_DIRECTORIES false
 # 离线模式集（schemas/）编译期嵌入为字节数组，运行时由XMLValidator解压至临时目录使用。
 file(GLOB_RECURSE G3DXML_SCHEMA_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/schemas/*.xsd)
 list(SORT G3DXML_SCHEMA_FILES)
+# 模式集内容变更（而非仅文件增删）也须触发重新配置，以重生成嵌入的SchemaData.cpp。
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${G3DXML_SCHEMA_FILES})
 set(_schema_arrays "")
 set(_schema_entries "")
 set(_schema_all_hex "")

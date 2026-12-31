@@ -36,9 +36,11 @@ Modifications:
 - Absolute schemaLocation URLs were rewritten to relative paths within
   this bundle so that validation works fully offline. No semantic changes
   were made to the schema documents.
-- geo3dml/2.0 is synced with upstream commit 8f9b2da (2026-12-30,
-  "Geo3DStyle.xsd补充import xml.xsd"), which completes the earlier syntax
-  fixes (0907245). Note: Geo3DProjectType has no direct Description child;
-  Description belongs to the metadata type (AbstractGeo3DMetadataType).
-  The standard text (doc 6.0) was corrected accordingly. The bundle now
-  matches upstream semantically; no pending deviations.
+- geo3dml/2.0 is synced with upstream commit 4bccbd0 (2026-12-31,
+  "允许Geo3DProjectMetadataType:ProjectInfo为空"): ProjectInfo is optional
+  (minOccurs="0") in Geo3DProjectMetadataType. The earlier syntax fixes
+  (0907245, 8f9b2da) are included. Note: Geo3DProjectType has no direct
+  Description child; Description belongs to the metadata type
+  (AbstractGeo3DMetadataType). The standard text (doc 6.0) was corrected
+  accordingly. The bundle now matches upstream semantically; no pending
+  deviations.

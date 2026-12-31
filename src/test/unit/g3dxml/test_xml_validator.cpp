@@ -276,6 +276,56 @@ TEST(XMLValidator, MissingRequiredElement) {
 	EXPECT_TRUE(HasCode(validator.Issues(), "SCHEMA"));
 }
 
+TEST(XMLValidator, ProjectMetadataOmitsProjectInfo) {
+	const std::string gmdRequired =
+		"    <gmd:contact/>\n"
+		"    <gmd:dateStamp><gco:Date>2026-01-01</gco:Date></gmd:dateStamp>\n"
+		"    <gmd:identificationInfo>\n"
+		"      <gmd:MD_DataIdentification>\n"
+		"        <gmd:citation>\n"
+		"          <gmd:CI_Citation>\n"
+		"            <gmd:title><gco:CharacterString>t</gco:CharacterString></gmd:title>\n"
+		"            <gmd:date>\n"
+		"              <gmd:CI_Date>\n"
+		"                <gmd:date><gco:Date>2026-01-01</gco:Date></gmd:date>\n"
+		"                <gmd:dateType>\n"
+		"                  <gmd:CI_DateTypeCode codeList=\"http://www.isotc211.org/2005/resources/Codelist/gmxCodelists.xml#CI_DateTypeCode\" codeListValue=\"revision\">revision</gmd:CI_DateTypeCode>\n"
+		"                </gmd:dateType>\n"
+		"              </gmd:CI_Date>\n"
+		"            </gmd:date>\n"
+		"          </gmd:CI_Citation>\n"
+		"        </gmd:citation>\n"
+		"        <gmd:abstract><gco:CharacterString>a</gco:CharacterString></gmd:abstract>\n"
+		"        <gmd:language><gco:CharacterString>eng</gco:CharacterString></gmd:language>\n"
+		"      </gmd:MD_DataIdentification>\n"
+		"    </gmd:identificationInfo>\n";
+	const char* namespaces[] = {
+		"http://www.iheg.cgs.gov.cn/Standard/geo3dml",
+		"http://www.iheg.cgs.gov.cn/Standard/geo3dml/2.x"
+	};
+	const char* fixtureNames[] = {
+		"validator_project_no_projectinfo_20.xml",
+		"validator_project_no_projectinfo_2x.xml"
+	};
+	for (int i = 0; i < 2; ++i) {
+		std::string project = std::string(
+			"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+			"<Geo3DProject xmlns=\"") + namespaces[i] +
+			"\" xmlns:gmd=\"http://www.isotc211.org/2005/gmd\""
+			" xmlns:gco=\"http://www.isotc211.org/2005/gco\">\n"
+			"  <Name>p</Name>\n"
+			"  <Metadata>\n" + gmdRequired +
+			"    <Description>d</Description>\n"
+			"  </Metadata>\n"
+			"</Geo3DProject>\n";
+		std::string file = WriteFixture(fixtureNames[i], project);
+		g3dxml::XMLValidator validator;
+		EXPECT_TRUE(validator.Validate(file)) << namespaces[i];
+		EXPECT_TRUE(validator.IsOK()) << namespaces[i];
+		EXPECT_TRUE(validator.Issues().empty()) << namespaces[i];
+	}
+}
+
 TEST(XMLValidator, InvalidEnumValue) {
 	g3dxml::XMLValidator validator;
 	std::string file = WriteFixture("validator_bad_type.xml",
