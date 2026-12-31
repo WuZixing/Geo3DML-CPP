@@ -162,6 +162,69 @@ TEST(XMLValidator, XIncludeExpansionAndAttribution) {
 	EXPECT_TRUE(attributed);
 }
 
+TEST(XMLValidator, NonAsciiHrefInclude) {
+	const std::string modelContent =
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+		"<Geo3DModel xmlns=\"http://www.iheg.cgs.gov.cn/Standard/geo3dml\" ID=\"m1\">\n"
+		"  <Type>3DModel</Type>\n"
+		"</Geo3DModel>\n";
+	fs::path modelPath = fs::path(testing::TempDir()) / fs::u8path("validator_中文模型.xml");
+	{
+		std::ofstream out(modelPath, std::ios::binary | std::ios::trunc);
+		out << modelContent;
+	}
+	const std::string rawHrefProject = WriteFixture("validator_raw_href_project.xml",
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+		"<Geo3DProject xmlns=\"http://www.iheg.cgs.gov.cn/Standard/geo3dml\" xmlns:xi=\"http://www.w3.org/2001/XInclude\">\n"
+		"  <Name>p</Name>\n"
+		"  <Models>\n"
+		"    <Model>\n"
+		"      <xi:include href=\"validator_中文模型.xml\"/>\n"
+		"    </Model>\n"
+		"  </Models>\n"
+		"</Geo3DProject>\n");
+	const std::string encodedHrefProject = WriteFixture("validator_encoded_href_project.xml",
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+		"<Geo3DProject xmlns=\"http://www.iheg.cgs.gov.cn/Standard/geo3dml\" xmlns:xi=\"http://www.w3.org/2001/XInclude\">\n"
+		"  <Name>p</Name>\n"
+		"  <Models>\n"
+		"    <Model>\n"
+		"      <xi:include href=\"validator_%E4%B8%AD%E6%96%87%E6%A8%A1%E5%9E%8B.xml\"/>\n"
+		"    </Model>\n"
+		"  </Models>\n"
+		"</Geo3DProject>\n");
+	const std::string projects[] = { rawHrefProject, encodedHrefProject };
+	for (const auto& project : projects) {
+		g3dxml::XMLValidator validator;
+		EXPECT_FALSE(validator.Validate(project)) << project;
+		EXPECT_FALSE(HasCode(validator.Issues(), "INCLUDE")) << project;
+		EXPECT_TRUE(HasCode(validator.Issues(), "SCHEMA")) << project;
+		bool attributed = false;
+		for (const auto& issue : validator.Issues()) {
+			if (issue.code == "SCHEMA" && issue.file.find("validator_中文模型.xml") != std::string::npos) {
+				attributed = true;
+			}
+		}
+		EXPECT_TRUE(attributed) << project;
+	}
+}
+
+TEST(XMLValidator, MissingNonAsciiHrefInclude) {
+	std::string project = WriteFixture("validator_missing_chinese_href.xml",
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+		"<Geo3DProject xmlns=\"http://www.iheg.cgs.gov.cn/Standard/geo3dml\" xmlns:xi=\"http://www.w3.org/2001/XInclude\">\n"
+		"  <Name>p</Name>\n"
+		"  <Models>\n"
+		"    <Model>\n"
+		"      <xi:include href=\"validator_不存在的文件.xml\"/>\n"
+		"    </Model>\n"
+		"  </Models>\n"
+		"</Geo3DProject>\n");
+	g3dxml::XMLValidator validator;
+	EXPECT_FALSE(validator.Validate(project));
+	EXPECT_TRUE(HasCode(validator.Issues(), "INCLUDE"));
+}
+
 TEST(XMLValidator, Example1CleanComponents) {
 	const char* components[] = { "model_drill.xml", "map_drill.xml" };
 	for (const char* name : components) {

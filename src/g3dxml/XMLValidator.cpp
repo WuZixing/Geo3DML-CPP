@@ -91,6 +91,29 @@ namespace {
 		return maxLine;
 	}
 
+	/// libxml2的XInclude要求href为合法URI。将href中的非ASCII字符（如中文文件名）等
+	/// 百分号编码，保留URI保留字符与已有的百分号编码，重复编码结果不变。
+	void EscapeIncludeHrefs(xmlNodePtr node) {
+		for (xmlNodePtr cur = node->children; cur != nullptr; cur = cur->next) {
+			if (cur->type != XML_ELEMENT_NODE) {
+				continue;
+			}
+			if (NodeNamespace(cur) == NS_XINCLUDE && xmlStrEqual(cur->name, BAD_CAST "include")) {
+				xmlChar* href = xmlGetProp(cur, BAD_CAST "href");
+				if (href != nullptr) {
+					xmlChar* escaped = xmlURIEscapeStr(href, BAD_CAST "%:/?#[]@!$&'()*+,;=");
+					if (escaped != nullptr) {
+						xmlSetProp(cur, BAD_CAST "href", escaped);
+						xmlFree(escaped);
+					}
+					xmlFree(href);
+				}
+				continue;
+			}
+			EscapeIncludeHrefs(cur);
+		}
+	}
+
 	/// 展开前记录xi:include元素指针对应的目标文件（展开后原节点变为XML_XINCLUDE_START标记，href属性可能被移除）。
 	void CollectIncludeTargets(xmlNodePtr node, const std::string& base, std::map<xmlNodePtr, std::string>& targets) {
 		for (xmlNodePtr cur = node->children; cur != nullptr; cur = cur->next) {
@@ -541,6 +564,7 @@ namespace g3dxml {
 		}
 
 		xmlNodePtr root = xmlDocGetRootElement(doc);
+		EscapeIncludeHrefs(root);
 		std::map<xmlNodePtr, std::string> includeTargets;
 		CollectIncludeTargets(root, file, includeTargets);
 		ErrorCollectContext xiCtx;
